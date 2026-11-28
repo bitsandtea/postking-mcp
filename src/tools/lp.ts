@@ -15,6 +15,7 @@ import { requireBrandId, getActiveBrandId } from "../state.js";
 import { detailParam, project, projectList, pick, truncate } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
 import { languageParam, SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../languages.js";
+import { redirectNote, redirectToParam, robotsParam, withRedirectTo, warningsNote } from "../redirect-shared.js";
 import { toUrlSegment } from "../sidePageSlug.js";
 import { jsonValue, jsonObject, buildJsonValue } from "../jsonValue.js";
 import { fetchBundleFiles, BundleFetchError, type BundleManifestFile } from "../bundleImport.js";
@@ -645,18 +646,21 @@ export function registerLpTools(server: McpServer) {
   server.tool(
     "edit_landing_page",
     [
-      "Update METADATA ONLY — title and/or instructions — of a landing page. Does NOT touch page content.",
+      "Update METADATA ONLY — title, instructions and/or `robots` (index/follow; noindex also drops the LP root from the sitemap and llms.txt) — of a landing page. Does NOT touch page content.",
       "For content changes, use set_landing_page_section (targeted field/section writes) or vibe_edit_landing_page (AI-powered edits).",
     ].join(" "),
     {
       slug: z.string().describe("Landing page slug"),
       title: z.string().optional().describe("New title"),
       instructions: z.string().optional().describe("Editor instructions stored for reference"),
+      robots: robotsParam.optional(),
     },
-    async ({ slug, title, instructions }) => {
+    async ({ slug, title, instructions, robots }) => {
       const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}`, {
-        title,
+        // Server field is `name` (LP PUT renames via `name`); `title` was never read.
+        name: title,
         instructions,
+        robots,
       });
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -1145,15 +1149,16 @@ export function registerLpTools(server: McpServer) {
   // ── Delete landing page ───────────────────────────────────────────────────
   server.tool(
     "delete_landing_page",
-    "Permanently delete a landing page. Pass confirm: true to proceed — this is irreversible.",
+    "Permanently delete a landing page. Pass confirm: true to proceed — this is irreversible. No redirect is created unless you pass redirectTo (explicit only for landing pages): a URL/path for a 301 from the LP's root path, or \"gone\" for 410. The output reports the resulting redirect and any host warnings.",
     {
       slug: z.string().describe("Landing page slug"),
       confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      redirectTo: z.string().optional().describe("Where the LP's root URL should go once deleted: a URL or /path (301), or \"gone\" (410). Omitted or \"none\" = no redirect (404)."),
     },
-    async ({ slug }) => {
-      await api.delete(`/api/agent/v1/landing-pages/${slug}`);
+    async ({ slug, redirectTo }) => {
+      const data = await api.delete(withRedirectTo(`/api/agent/v1/landing-pages/${slug}`, redirectTo));
       return {
-        content: [{ type: "text" as const, text: `Landing page "${slug}" deleted.` }],
+        content: [{ type: "text" as const, text: `Landing page "${slug}" deleted. ${redirectNote(data)}${warningsNote(data)}` }],
       };
     }
   );
@@ -1518,7 +1523,7 @@ export function registerLpTools(server: McpServer) {
     "edit_side_page",
     "Update a side page's page-level metadata and, for type:\"text\" pages only, its content. " +
       "Metadata (any side-page type): `name` (display title, shown in auto-generated footer/nav 'Solutions' links and breadcrumbs), " +
-      "`newKey` (rename the slug — 1 or 2 segments, e.g. \"features/feature-1\" for a nested page; old URL 404s, no redirect; internal references are rewritten in the background), " +
+      "`newKey` (rename the slug — 1 or 2 segments, e.g. \"features/feature-1\" for a nested page; the old URL 301s to the new one and internal references are rewritten in the background), " +
       "and `instructions` (stored as an annotation for future context — does NOT trigger an AI edit). " +
       "Content — type:\"text\" pages ONLY: `title` and/or `htmlContent`. Text side pages store a flat {title, htmlContent} " +
       "document, not per-section overrides, so this is the direct way to write their content — landing/comparison pages have " +
@@ -1534,7 +1539,8 @@ export function registerLpTools(server: McpServer) {
       "Type conversion: `type` (\"landing\"|\"text\") converts the page; `overrides` (object) replaces the page content wholesale and is validated against the target type. " +
       "Converting text→landing REQUIRES `overrides` with landing sections (hero, features, cta, faq…). Under a raw-HTML parent (import_landing_page_html) the page still renders inside the parent's raw shell. " +
       "If `overrides` is passed it takes precedence over `title`/`htmlContent`. " +
-      "Author: `authorId` (BlogAuthor id, or null to fall back to the brand default) and `hideAuthor` (true = no author shown, the brand is credited) set who is credited on this page.",
+      "Author: `authorId` (BlogAuthor id, or null to fall back to the brand default) and `hideAuthor` (true = no author shown, the brand is credited) set who is credited on this page. " +
+      "Indexing: `robots` sets index/follow (noindex also drops the page from the sitemap). `redirectTo` overrides where the old URL goes when a slug rename or unpublish happens (\"none\" = 404, \"gone\" = 410, or a URL/path); the response includes the resulting `redirect`.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
@@ -1553,7 +1559,7 @@ export function registerLpTools(server: McpServer) {
         .string()
         .optional()
         .describe(
-          "New slug to RENAME the side page's key — 1 or 2 segments, lowercase [a-z0-9-], separated by \"/\" for a nested page (e.g. \"features/feature-1\"). Reserved first segments the renderer's own routes shadow: api, assets, blog, byslug, dev, tools — rejected with 400. Reserved second-segment shapes: \"draft\" or all-digits (e.g. \"2024\") — rejected with 400. \"~\" is stripped from input (it's the internal URL-segment separator). A slug already in use on this landing page returns 409. The old URL will stop working (404) after rename — there is no redirect. Existing internal links from blogs/other pages to this page are rewritten automatically in the background (poll the returned slugRewriteOperationId)."
+          "New slug to RENAME the side page's key — 1 or 2 segments, lowercase [a-z0-9-], separated by \"/\" for a nested page (e.g. \"features/feature-1\"). Reserved first segments the renderer's own routes shadow: api, assets, blog, byslug, dev, tools — rejected with 400. Reserved second-segment shapes: \"draft\" or all-digits (e.g. \"2024\") — rejected with 400. \"~\" is stripped from input (it's the internal URL-segment separator). A slug already in use on this landing page returns 409. The old URL 301s to the new slug (override with redirectTo). Existing internal links from blogs/other pages to this page are rewritten automatically in the background (poll the returned slugRewriteOperationId)."
         ),
       updateReferences: z
         .boolean()
@@ -1590,9 +1596,13 @@ export function registerLpTools(server: McpServer) {
         .boolean()
         .optional()
         .describe("true = show no author; the brand is credited instead."),
+      redirectTo: redirectToParam("newKey renames the slug (default: 301 old -> new)"),
+      robots: robotsParam.optional(),
     },
-    async ({ slug, sideKey, instructions, name, newKey, updateReferences, type, overrides, title, htmlContent, authorId, hideAuthor }) => {
+    async ({ slug, sideKey, instructions, name, newKey, updateReferences, type, overrides, title, htmlContent, authorId, hideAuthor, redirectTo, robots }) => {
       const body: Record<string, unknown> = {};
+      if (redirectTo !== undefined) body.redirectTo = redirectTo;
+      if (robots !== undefined) body.robots = robots;
       if (authorId !== undefined) body.authorId = authorId;
       if (hideAuthor !== undefined) body.hideAuthor = hideAuthor;
       if (instructions !== undefined) body.instructions = instructions;
@@ -1636,7 +1646,7 @@ export function registerLpTools(server: McpServer) {
   // ── Delete side page ──────────────────────────────────────────────────────
   server.tool(
     "delete_side_page",
-    "Delete a side page. Pass confirm: true to proceed.",
+    "Delete a side page. Pass confirm: true to proceed. If it was live, its URL auto-301s to the landing page root unless you pass redirectTo (\"none\" keeps a 404, \"gone\" returns 410, or a URL/path). The output reports the resulting redirect.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
@@ -1645,12 +1655,15 @@ export function registerLpTools(server: McpServer) {
           "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
         ),
       confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      redirectTo: redirectToParam("the side page is deleted"),
     },
-    async ({ slug, sideKey }) => {
-      await api.delete(`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`);
+    async ({ slug, sideKey, redirectTo }) => {
+      const data = await api.delete(
+        withRedirectTo(`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`, redirectTo)
+      );
       return {
         content: [
-          { type: "text" as const, text: `Side page "${sideKey}" deleted from "${slug}".` },
+          { type: "text" as const, text: `Side page "${sideKey}" deleted from "${slug}". ${redirectNote(data)}${warningsNote(data)}` },
         ],
       };
     }
@@ -1731,7 +1744,7 @@ export function registerLpTools(server: McpServer) {
   // ── Set side page state ───────────────────────────────────────────────────
   server.tool(
     "set_side_page_state",
-    "Publish or unpublish a side page. published:true publishes the CURRENT DRAFT — it sets the published pointer to the latest draft version, which is how you make draft edits (from edit_side_page / set_side_page_section) live. published:false hides the page publicly but keeps the last-published version marker, so re-publishing with no further edits restores it instantly. The response includes `publishedVersionId` — the version now live (unchanged from before on unpublish) — so you know exactly which version is public without a follow-up view_side_page call.",
+    "Publish or unpublish a side page. published:true publishes the CURRENT DRAFT — it sets the published pointer to the latest draft version, which is how you make draft edits (from edit_side_page / set_side_page_section) live. published:false hides the page publicly but keeps the last-published version marker, so re-publishing with no further edits restores it instantly. The response includes `publishedVersionId` — the version now live (unchanged from before on unpublish) — so you know exactly which version is public without a follow-up view_side_page call. Unpublishing a live page auto-creates a 301 to the landing page root unless you pass `redirectTo` (\"none\" = plain 404, \"gone\" = 410, or a URL/path); the output includes the resulting `redirect`. Re-publishing removes the auto redirect.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
@@ -1740,13 +1753,15 @@ export function registerLpTools(server: McpServer) {
           "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
         ),
       published: z.boolean().describe("true = publish, false = unpublish"),
+      redirectTo: redirectToParam("unpublishing (published:false only)"),
     },
-    async ({ slug, sideKey, published }) => {
+    async ({ slug, sideKey, published, redirectTo }) => {
       const data = await api.post<Record<string, unknown>>(
         `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/state`,
-        { published }
+        { published, redirectTo }
       );
-      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+      const note = published ? "" : `\n${redirectNote(data)}${warningsNote(data)}`;
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) + note }] };
     }
   );
 

@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api, ApiError } from "../client.js";
 import { requireBrandId } from "../state.js";
+import { linkRelParam, redirectNote, redirectToParam, robotsParam, extractRedirect, withRedirectTo } from "../redirect-shared.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { languageParam, SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../languages.js";
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../cannibalizationGuard.js";
@@ -648,6 +649,8 @@ export function registerBlogTools(server: McpServer) {
       "Use `slug` to change the article's URL path segment; the server re-normalizes whatever you pass and rejects a collision with another published article in the target publication with a 409.",
       "Pass `updateReferences: true` alongside a `slug` and/or `publicationId` change on an ALREADY-PUBLISHED article so the server enqueues a background job to rewrite internal links elsewhere in the brand's content that pointed at the old URL — otherwise those links go stale. Only has an effect when the article is published and its public URL actually changes.",
       "The response echoes back the article's resulting `slug` and `publicationId` — read those to confirm a move or rename actually landed rather than trusting a bare 200.",
+      "A slug change on a published article already 301s the old URL to the new one. Unpublishing (status='draft') a live article auto-creates a 301 from its URL to a suggested closest article unless you pass `redirectTo`: \"none\" (plain 404), \"gone\" (410) or a URL/path. The response includes the resulting `redirect`.",
+      "`robots` sets index/follow for this article; `linkRel` sets nofollow/sponsored/ugc on body links by exact href or by domain (replaces the whole list).",
     ].join(" "),
     {
       articleId: z.string().describe("Blog article ID"),
@@ -720,9 +723,12 @@ export function registerBlogTools(server: McpServer) {
         .describe(
           "When true AND the article is published AND its public URL actually changes (via slug and/or publicationId), enqueues a background job that rewrites internal links elsewhere in the brand's content that pointed at the old URL. Set this whenever you change the slug or publication of an already-published article."
         ),
+      redirectTo: redirectToParam("status goes published -> draft or the slug changes (slug changes already 301 old -> new; this overrides)"),
+      robots: robotsParam.optional(),
+      linkRel: linkRelParam.optional(),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, brandId }) => {
+    async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, redirectTo, robots, linkRel, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
         postTitle: title,
@@ -746,9 +752,15 @@ export function registerBlogTools(server: McpServer) {
         postUrl: slug,
         publicationId,
         updateReferences,
+        redirectTo,
+        robots,
+        linkRel,
       });
+      const out: Record<string, unknown> = { ...slimArticleWithCtas(data?.blog ?? data?.article ?? data) };
+      const redirect = extractRedirect(data);
+      if (redirect) out.redirect = redirect;
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(slimArticleWithCtas(data?.blog ?? data?.article ?? data), null, 2) }],
+        content: [{ type: "text" as const, text: JSON.stringify(out, null, 2) }],
       };
     }
   );
@@ -777,16 +789,17 @@ export function registerBlogTools(server: McpServer) {
   // ── Delete blog article ───────────────────────────────────────────────────
   server.tool(
     "delete_blog_article",
-    "Permanently delete a blog article.",
+    "Permanently delete a blog article. If it was live, its URL auto-301s to a suggested closest article unless you pass redirectTo (\"none\" keeps a 404, \"gone\" returns 410, or a URL/path). The output reports the resulting redirect.",
     {
       articleId: z.string().describe("Blog article ID"),
+      redirectTo: redirectToParam("the article is deleted"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ articleId, brandId }) => {
+    async ({ articleId, redirectTo, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/blogs/${articleId}`);
+      const data = await api.delete(withRedirectTo(`/api/agent/v1/brands/${id}/blogs/${articleId}`, redirectTo));
       return {
-        content: [{ type: "text" as const, text: `Article ${articleId} deleted.` }],
+        content: [{ type: "text" as const, text: `Article ${articleId} deleted. ${redirectNote(data)}` }],
       };
     }
   );
@@ -883,12 +896,12 @@ export function registerBlogTools(server: McpServer) {
   // ── Update category ───────────────────────────────────────────────────────
   server.tool(
     "update_blog_category",
-    "Edit a category's name, slug, or hub-page SEO/body copy (seoTitle, metaDescription, intro, noindex). WARNING: changing `slug` changes the category hub's public URL (<blogPath>/category/<slug>) — there is NO redirect, so the old URL 404s the moment this call lands. Changing `name` alone never touches `slug`.",
+    "Edit a category's name, slug, or hub-page SEO/body copy (seoTitle, metaDescription, intro, noindex). WARNING: changing `slug` changes the category hub's public URL (<blogPath>/category/<slug>) — there is NO automatic redirect, so the old URL 404s the moment this call lands (add one with redirect_create). Changing `name` alone never touches `slug`.",
     {
       categoryId: z.string().describe("Category ID (from list_blog_categories)"),
       publicationId: z.string().describe("Blog publication ID"),
       name: z.string().optional().describe("New category name."),
-      slug: z.string().optional().describe("New URL slug. Re-normalized server-side; rejected with an error if another category in the same publication already uses it. Changing this changes the public hub URL with no redirect."),
+      slug: z.string().optional().describe("New URL slug. Re-normalized server-side; rejected with an error if another category in the same publication already uses it. Changing this moves the public hub URL; the old URL 301s to the new one automatically."),
       seoTitle: z.string().optional().describe("Overrides the hub page's generated <title> when set and non-empty."),
       metaDescription: z.string().optional().describe("Overrides the hub page's generated meta description when set and non-empty."),
       intro: z.string().optional().describe("Long-form hub body copy rendered under the H1, taking precedence over the category's `description`."),
@@ -919,7 +932,7 @@ export function registerBlogTools(server: McpServer) {
   // ── Delete category ───────────────────────────────────────────────────────
   server.tool(
     "delete_blog_category",
-    "Permanently delete a blog category. Its articles are kept but become uncategorized, and the category hub URL (<blogPath>/category/<slug>) 404s with no redirect. To keep the articles grouped, move them first via update_blog_article's categoryId.",
+    "Permanently delete a blog category. Its articles are kept but become uncategorized, and the category hub URL (<blogPath>/category/<slug>) 404s with no automatic redirect (add one with redirect_create). To keep the articles grouped, move them first via update_blog_article's categoryId.",
     {
       categoryId: z.string().describe("Category ID (from list_blog_categories)"),
       publicationId: z.string().describe("Blog publication ID"),

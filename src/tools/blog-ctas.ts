@@ -3,6 +3,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
+import { ctaRelParam } from "../redirect-shared.js";
 
 /**
  * Per-CTA tools for a blog article's `ctas[]` list (feature 106 Workstream C
@@ -48,6 +49,7 @@ export const blogCtaEntryShape = z
     ctaSource: z.enum(["generated", "side-page-match", "agent-edit", "user-edit", "pool"]),
     destinationId: z.string().optional().describe("Set when this CTA was drawn from the publication's manual CTA destination pool (Blog.ctaDestinations) — the CtaDestination.id it came from. Preserve it when patching a pool CTA you didn't retarget."),
     style: z.enum(CTA_STYLES).optional().describe("Visual treatment. Absent defaults to \"strong\"."),
+    rel: ctaRelParam.optional(),
   })
   .strict();
 
@@ -76,6 +78,7 @@ function projectCta(c: Record<string, unknown>) {
     sidePageId: c.sidePageId ?? null,
     slug: c.slug ?? null,
     destinationId: c.destinationId ?? null,
+    rel: c.rel ?? [],
   };
 }
 
@@ -180,9 +183,10 @@ export function registerBlogCtaTools(server: McpServer) {
       anchor: ctaAnchorShape.optional().describe("Move this CTA to a different anchor: { type: \"end\" } or { type: \"after_h2\", index: N } (0-based, over top-level <h2> headings). Rejected if it collides with another CTA already on this article."),
       sidePageId: z.string().optional().describe("Re-link this CTA to a different existing side page by id (from list_side_pages)."),
       slug: z.string().optional().describe("Side page slug to pair with sidePageId (cosmetic/back-compat mirror; ctaHref/url is the field that actually resolves the link)."),
+      rel: ctaRelParam.optional().describe("rel tokens for this CTA's link: nofollow/sponsored/ugc (e.g. [\"sponsored\"] for paid placements). [] clears."),
       brandId: brandOpt,
     },
-    async ({ articleId, ctaId, url, label, headline, body, style, anchor, sidePageId, slug, brandId }) => {
+    async ({ articleId, ctaId, url, label, headline, body, style, anchor, sidePageId, slug, rel, brandId }) => {
       if (
         url === undefined &&
         label === undefined &&
@@ -191,10 +195,11 @@ export function registerBlogCtaTools(server: McpServer) {
         style === undefined &&
         anchor === undefined &&
         sidePageId === undefined &&
-        slug === undefined
+        slug === undefined &&
+        rel === undefined
       ) {
         return {
-          content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: url, label, headline, body, style, anchor, sidePageId, slug." }],
+          content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: url, label, headline, body, style, anchor, sidePageId, slug, rel." }],
         };
       }
 
@@ -235,6 +240,7 @@ export function registerBlogCtaTools(server: McpServer) {
       if (style !== undefined) entry.style = style;
       if (sidePageId !== undefined) entry.sidePageId = sidePageId;
       if (slug !== undefined) entry.slug = slug;
+      if (rel !== undefined) entry.rel = rel;
       if (url !== undefined || sidePageId !== undefined) delete entry.destinationId;
       if (contentChanged) entry.ctaSource = "agent-edit";
 
@@ -274,9 +280,10 @@ export function registerBlogCtaTools(server: McpServer) {
       style: z.enum(CTA_STYLES).optional().describe("Visual treatment: \"strong\" (card, default) or \"light\" (compact, blends into the article flow)."),
       sidePageId: z.string().optional().describe("Existing side page id this CTA links to (from list_side_pages), when the target is a PostKing side page."),
       slug: z.string().optional().describe("Side page slug to pair with sidePageId (cosmetic/back-compat mirror; url is the field that actually resolves the link)."),
+      rel: ctaRelParam.optional().describe("rel tokens for this CTA's link: nofollow/sponsored/ugc (e.g. [\"sponsored\"] for paid placements)."),
       brandId: brandOpt,
     },
-    async ({ articleId, url, label, headline, body, anchor, style, sidePageId, slug, brandId }) => {
+    async ({ articleId, url, label, headline, body, anchor, style, sidePageId, slug, rel, brandId }) => {
       const id = requireBrandId(brandId);
       const a = await fetchArticle(id, articleId);
       const ctas = getCtas(a);
@@ -295,6 +302,7 @@ export function registerBlogCtaTools(server: McpServer) {
         sidePageId,
         slug,
         style,
+        rel,
       };
 
       const newCtas = [...ctas, newEntry];
