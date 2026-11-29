@@ -48,6 +48,10 @@ const EXPLICIT_HINTS: Record<string, Hints> = {
   // seo_restore_keyword, which are plain writes for the same reason.
   brand_truth_restore: WRITE,
 
+  // Runs a live Google URL Inspection and spends one of the property's daily
+  // checks — a write, despite the read-only "search_" prefix.
+  search_index_check: WRITE,
+
   revoke_api_key: DESTRUCTIVE,
   disconnect_social_account: DESTRUCTIVE,
   remove_brand_language: DESTRUCTIVE,

@@ -454,6 +454,8 @@ _Canonical flow: `search_sources` (is a connector even live?) → `search_perfor
 | `search_ai_visibility` | Deep AI Dive (GEO) visibility readout — mention/citation coverage vs. competitors across AI answer engines (Google AI Overview, ChatGPT, Perplexity, Claude), by topic. Requires Starter (PRO)+ tier |
 | `search_ai_citations` | Bing "AI Performance" citation readout — daily citation counts plus the latest grounding-query and cited-page snapshots from an imported CSV export |
 | `search_worklist` | Ranked "do this next" SEO + GEO worklist synthesized from the tools above |
+| `search_index_status` | Which published pages Google has indexed and why not (Search Console URL Inspection): counts per bucket plus rows; filter by bucket/contentType/url |
+| `search_index_check` | Re-inspect one published page now (spends 1 of the property's 1,500 daily checks) |
 | `ai_visibility_run` | Start a Deep AI Dive run on the saved config. Costs real credits, Starter (PRO)+, one manual run per month; refusals (tier_upgrade_required / running / no_config / monthly_limit) return as `{ started: false, refusal }` |
 | `ai_visibility_run_status` | Poll the Deep AI Dive run (pending / processing / completed / failed + progress) |
 | `ai_visibility_topics_list` | List probe topics with `selected` (asked in the next run) |

@@ -15,6 +15,7 @@ import {
   sourceProj,
   worklistProj,
 } from "./search-performance-shape.js";
+import { registerIndexStatusTools } from "./index-status.js";
 
 /**
  * Search Performance + AI Visibility — read-only reporting surface over the
@@ -46,6 +47,8 @@ const DAYS_DESC = "Lookback window in days: 7, 28, 90, 180, or 480. Default 90."
 // ── Tool registration ─────────────────────────────────────────────────────
 
 export function registerSearchPerformanceTools(server: McpServer) {
+  registerIndexStatusTools(server);
+
   // ── search_performance ────────────────────────────────────────────────
   server.tool(
     "search_performance",
