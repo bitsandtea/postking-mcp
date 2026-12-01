@@ -1765,6 +1765,48 @@ export function registerLpTools(server: McpServer) {
     }
   );
 
+  // ── Set side page footer label ────────────────────────────────────────────
+  server.tool(
+    "set_side_page_footer_label",
+    "Set or clear the short footer label of one or many side pages. The label is the link text shown for the page in auto-generated footer columns (side pages / comparison pages, including the \"related\" footer) and REPLACES the page name there — use it when the page title is too long for a footer link. null or \"\" clears it so the page name is used again; max 60 characters (longer is rejected, not truncated). Single page: pass `sideKey` + `label`. Many pages: pass `pages:[{sideKey,label}]` (max 200, no duplicates) instead. Takes effect immediately (footer cache refreshed and the page cache purged) — no publish needed. Other page config (e.g. the footer override set with set_side_page_section sectionId=\"footer\") is untouched. Returns `pages` (slug, name, resulting footerLabel) and `notFound` (keys that matched no side page).",
+    {
+      slug: z.string().describe("Parent landing page slug"),
+      sideKey: z
+        .string()
+        .optional()
+        .describe(
+          "Single mode: side page key — the slug as returned by list_side_pages (nested keys like \"features/feature-1\" are passed as-is). Use with `label`."
+        ),
+      label: z
+        .string()
+        .max(60)
+        .nullable()
+        .optional()
+        .describe("Single mode: footer label for `sideKey`, max 60 chars. null or \"\" clears it."),
+      pages: z
+        .array(
+          z.object({
+            sideKey: z.string().describe("Side page key as returned by list_side_pages."),
+            label: z.string().max(60).nullable().describe("Footer label, max 60 chars. null or \"\" clears it."),
+          })
+        )
+        .min(1)
+        .max(200)
+        .optional()
+        .describe("Bulk mode: up to 200 { sideKey, label } entries. Use instead of sideKey/label."),
+    },
+    async ({ slug, sideKey, label, pages }) => {
+      const body = pages
+        ? { pages: pages.map((p) => ({ slug: p.sideKey, label: p.label })) }
+        : { sidePageSlug: sideKey, label };
+      const data = await api.post<Record<string, unknown>>(
+        `/api/agent/v1/landing-pages/${slug}/side-pages/footer-labels`,
+        body
+      );
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    }
+  );
+
   // ── List side page versions ───────────────────────────────────────────────
   server.tool(
     "list_side_page_versions",
