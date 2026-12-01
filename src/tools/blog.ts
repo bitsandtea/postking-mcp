@@ -386,6 +386,7 @@ export function registerBlogTools(server: McpServer) {
       attachVisualAsset: z.boolean().optional().describe("Use a brand visual asset (with branding) for the header image"),
       selectedAssetId: z.string().optional().describe("ID of the brand asset to use for the header image"),
       skipBrandContext: z.boolean().optional().describe("Omit brand context from the generation prompt when true"),
+      enrichWithPartnerData: z.boolean().optional().describe("Set true to look up facts for the topic in the brand's partner data source (for example a sports-data feed) and build the article around them. Has no effect when the brand has no partner data source."),
       language: languageParam("Applies to this article only; the brand's standing language is set with set_brand_content_language."),
       authorId: z.string().optional().describe("Author for this article (from list_blog_authors; must be an active author of the brand). Omit to use the publication's default author, then the brand default (set_default_blog_author), then the oldest active author."),
       forceCannibalization: z
@@ -397,7 +398,7 @@ export function registerBlogTools(server: McpServer) {
         ),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ publicationId, topic, voiceProfileId, targetLength, primaryKeywords, secondaryKeywords, readabilityTarget, generateAiImage, imageVariationCount, attachVisualAsset, selectedAssetId, skipBrandContext, language, authorId, forceCannibalization, brandId }) => {
+    async ({ publicationId, topic, voiceProfileId, targetLength, primaryKeywords, secondaryKeywords, readabilityTarget, generateAiImage, imageVariationCount, attachVisualAsset, selectedAssetId, skipBrandContext, enrichWithPartnerData, language, authorId, forceCannibalization, brandId }) => {
       const id = requireBrandId(brandId);
       try {
         const data = await api.post<any>(`/api/agent/v1/brands/${id}/blogs/generate`, {
@@ -413,6 +414,7 @@ export function registerBlogTools(server: McpServer) {
           attachVisualAsset,
           selectedAssetId,
           skipBrandContext,
+          enrichWithPartnerData,
           // Dropped from the JSON body when undefined, so "no override" stays
           // distinguishable from an explicit "en" server-side.
           language,
