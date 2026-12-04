@@ -228,15 +228,27 @@ async function handleResponse<T>(
   return data as T;
 }
 
+/** Per-request options; `headers` are merged over the defaults (e.g. `Idempotency-Key`). */
+export interface RequestOptions {
+  headers?: Record<string, string>;
+}
+
+/** True for a dropped/unreachable connection (no HTTP answer), the only failure safe to retry blindly with the same idempotency key. */
+export function isNetworkError(err: unknown): boolean {
+  return err instanceof Error && !(err instanceof ApiError) && err.message.startsWith("Cannot reach PostKing");
+}
+
 async function request<T>(
   method: string,
   path: string,
-  body?: unknown
+  body?: unknown,
+  opts?: RequestOptions
 ): Promise<T> {
   const { token, source } = requireToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
+    ...(opts?.headers ?? {}),
   };
   if (oauthConfig.internalSecret) {
     headers["x-internal-secret"] = oauthConfig.internalSecret;
@@ -279,7 +291,7 @@ async function requestMultipart<T>(
 
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  post: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>("POST", path, body, opts),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: string) => request<T>("DELETE", path),

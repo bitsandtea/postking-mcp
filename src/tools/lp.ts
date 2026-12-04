@@ -10,7 +10,8 @@
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { api, ApiError } from "../client.js";
+import { randomUUID } from "node:crypto";
+import { api, ApiError, isNetworkError } from "../client.js";
 import { requireBrandId, getActiveBrandId } from "../state.js";
 import { detailParam, project, projectList, pick, truncate } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
@@ -182,8 +183,36 @@ interface LpDraft {
   data?: unknown;
   content?: unknown;
   sections?: unknown;
-  _meta?: { previewUrl?: string; [k: string]: unknown };
+  _meta?: { versionId?: number | string; status?: string; previewUrl?: string; [k: string]: unknown };
   [k: string]: unknown;
+}
+
+/** Retry hint for a stale apply: `force` only exists for section-model sessions. */
+export function staleApplyHint(raw: boolean, rerunOfSessionId?: string): string {
+  if (raw && rerunOfSessionId) {
+    return ` This raw-HTML edit no longer fits the current page. Call vibe_edit_landing_page with rerunOfSessionId="${rerunOfSessionId}" to run it again for free (no credits; force does not apply to raw-HTML pages).`;
+  }
+  return raw
+    ? " This raw-HTML edit no longer fits the current page. Run vibe_edit_landing_page again (force does not apply to raw-HTML pages)."
+    : " Re-run vibe_edit_landing_page against the current draft, or retry apply_vibe_edit with force=true to layer the selected changes onto the current draft.";
+}
+
+/**
+ * The draft route returns `{ ...versionData, _meta: { versionId, status, previewUrl, ... } }`,
+ * so identity fields live in `_meta`, not at the top level. `slug` comes from the tool input.
+ */
+export function lpDraftHeader(slug: string, row: LpDraft): Record<string, unknown> {
+  const meta = row._meta ?? {};
+  const name = row.name ?? (row.config as { pageName?: string } | undefined)?.pageName;
+  const out: Record<string, unknown> = {
+    slug,
+    versionId: meta.versionId,
+    status: meta.status ?? row.status,
+    name,
+    previewUrl: meta.previewUrl,
+  };
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  return out;
 }
 
 interface RawHtmlInternalLinkAudit {
@@ -670,7 +699,7 @@ export function registerLpTools(server: McpServer) {
   server.tool(
     "regenerate_landing_page",
     [
-      "Re-generate a landing page's content using AI. Optionally restrict to specific sections.",
+      "Re-generate a landing page's entire content using AI (whole-page only; for targeted changes use vibe_edit_landing_page).",
       "Returns an operationId — poll with get_job to track progress.",
       "For targeted edits to an existing page, prefer vibe_edit_landing_page.",
     ].join(" "),
@@ -678,17 +707,12 @@ export function registerLpTools(server: McpServer) {
       slug: z.string().describe("Landing page slug"),
       voiceProfileId: z.string().optional().describe("Voice profile ID"),
       instructions: z.string().optional().describe("Extra guidance for the AI"),
-      sections: z
-        .array(z.string())
-        .optional()
-        .describe("Specific section keys to regenerate (omit to regenerate all)"),
       language: languageParam("Regenerates the page in this language; omit to keep the page on the brand's configured content language."),
     },
-    async ({ slug, voiceProfileId, instructions, sections, language }) => {
+    async ({ slug, voiceProfileId, instructions, language }) => {
       const body: Record<string, unknown> = {};
       if (voiceProfileId) body.voiceProfileId = voiceProfileId;
       if (instructions) body.instructions = instructions;
-      if (sections?.length) body.sections = sections;
       if (language) body.language = language;
       const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/generate`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -738,7 +762,14 @@ export function registerLpTools(server: McpServer) {
       slug: z.string().describe("Landing page slug"),
       instructions: z
         .string()
-        .describe("Natural-language edit instructions, e.g. 'Make the CTA more urgent'"),
+        .optional()
+        .describe("Natural-language edit instructions, e.g. 'Make the CTA more urgent'. Required unless rerunOfSessionId is set (then it defaults to the original instructions)."),
+      rerunOfSessionId: z
+        .string()
+        .optional()
+        .describe(
+          "FREE re-run: the operationId of a completed raw-HTML edit that apply_vibe_edit rejected as stale (details.rerunOfSessionId) and was never applied. No credits are charged; the same instructions are used unless you pass new ones."
+        ),
       scope: z
         .enum(["full", "section"])
         .optional()
@@ -751,15 +782,33 @@ export function registerLpTools(server: McpServer) {
         ),
       language: languageParam("Regenerates the edited content in this language; omit to keep the page on the brand's configured content language."),
     },
-    async ({ slug, instructions, scope, sectionId, language }) => {
+    async ({ slug, instructions, rerunOfSessionId, scope, sectionId, language }) => {
       if (scope === "section" && !sectionId) {
         throw new Error("sectionId is required when scope='section'");
       }
-      const body: Record<string, unknown> = { instructions };
+      if (!instructions && !rerunOfSessionId) {
+        throw new Error("instructions is required (unless rerunOfSessionId is set)");
+      }
+      const body: Record<string, unknown> = {};
+      if (instructions) body.instructions = instructions;
+      if (rerunOfSessionId) body.rerunOfSessionId = rerunOfSessionId;
       if (scope) body.scope = scope;
       if (sectionId) body.sectionId = sectionId;
       if (language) body.language = language;
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/ai-edit`, body);
+      // One key per invocation, reused by its own transport retry, so a dropped
+      // connection never creates (and charges) a second edit session.
+      const idempotencyKey = randomUUID();
+      const post = () =>
+        api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/ai-edit`, body, {
+          headers: { "Idempotency-Key": idempotencyKey },
+        });
+      let data: Record<string, unknown>;
+      try {
+        data = await post();
+      } catch (err) {
+        if (!isNetworkError(err)) throw err;
+        data = await post();
+      }
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -823,7 +872,7 @@ export function registerLpTools(server: McpServer) {
       "Applies a completed vibe edit (from vibe_edit_landing_page) to the DRAFT as ONE new version.",
       "Pass exactly one of: all=true (accept every change), indices (subset by their `index` from get_vibe_edit_status), or paths (subset by their `path`).",
       "This does NOT publish — call publish_landing_page next to go live. Can be undone via restore_lp_version using the returned previousVersionId.",
-      "If the draft has moved on since the edit was proposed (stale session), this returns a structured { error: 'stale_session', ... } payload instead of applying — either re-run vibe_edit_landing_page against the current draft, or retry this call with force=true to layer the selected changes onto the current draft.",
+      "If the draft has moved on since the edit was proposed (stale session), this returns a structured { error: 'stale_session', ... } payload instead of applying — for section-model pages either re-run vibe_edit_landing_page against the current draft, or retry this call with force=true to layer the selected changes onto the current draft. For raw-HTML pages (details.raw=true) the edit no longer fits the current page: call vibe_edit_landing_page with rerunOfSessionId (from the payload) to run it again for free — force never helps there.",
     ].join(" "),
     {
       slug: z.string().describe("Landing page slug"),
@@ -873,7 +922,14 @@ export function registerLpTools(server: McpServer) {
                   error: "stale_session",
                   message:
                     (err.message || "The draft has moved on since this vibe edit was proposed.") +
-                    " Re-run vibe_edit_landing_page against the current draft, or retry apply_vibe_edit with force=true to layer the selected changes onto the current draft.",
+                    staleApplyHint(
+                      err.details?.raw === true,
+                      typeof err.details?.rerunOfSessionId === "string" ? err.details.rerunOfSessionId : undefined
+                    ),
+                  ...(err.details?.raw === true ? { raw: true } : {}),
+                  ...(typeof err.details?.rerunOfSessionId === "string"
+                    ? { rerunOfSessionId: err.details.rerunOfSessionId }
+                    : {}),
                   baseVersionId: err.details?.baseVersionId,
                   currentVersionId: err.details?.currentVersionId,
                 }),
@@ -979,6 +1035,7 @@ export function registerLpTools(server: McpServer) {
     "set_lp_section_layout",
     [
       "Reorder and/or toggle visibility of a landing page's sections. Pass at least one of sectionOrder/sectionVisibility.",
+      "Layout is versioned like content: the change lands in the DRAFT (a new version) and goes live only when the page is published (publish_landing_page); restore_lp_version restores the layout along with the content.",
       `Valid section-order keys (all 12 built-ins): ${SECTION_ORDER_KEYS.join(", ")}.`,
       "A page's freeform HTML sections are ordered too: pass 'customHtml:<id>' for each id in content.customHtml. Omitting one appends it at the end.",
       "sectionVisibility keys are the toggleable subset of the above.",
@@ -1166,7 +1223,7 @@ export function registerLpTools(server: McpServer) {
   // ── View draft ────────────────────────────────────────────────────────────
   server.tool(
     "view_lp_draft",
-    "View the unpublished draft of a landing page. detail='full' (default) includes full versionData plus previewUrl (public GUI preview link, ?version= form); 'medium' adds sectionKeys/sectionWordCounts + previewUrl; 'short' is id/slug/name/status only.",
+    "View the unpublished draft of a landing page. detail='full' (default) includes full versionData plus previewUrl (public GUI preview link, ?version= form); 'medium' adds sectionKeys/sectionWordCounts + previewUrl; 'short' is slug/versionId/status/name/previewUrl only.",
     {
       slug: z.string().describe("Landing page slug"),
       detail: detailParam("full"),
@@ -1174,14 +1231,12 @@ export function registerLpTools(server: McpServer) {
     async ({ slug, detail }) => {
       const raw = await api.get<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/draft`);
       const p = raw as LpDraft;
-      const previewUrl = p._meta?.previewUrl;
       const proj = {
-        short: (row: LpDraft) => pick(row, ["id", "slug", "name", "status"]),
+        short: (row: LpDraft) => lpDraftHeader(slug, row),
         medium: (row: LpDraft) => ({
-          ...pick(row, ["id", "slug", "name", "status"]),
+          ...lpDraftHeader(slug, row),
           sectionKeys: sectionKeys(row),
           sectionWordCounts: sectionWordCounts(row),
-          previewUrl,
         }),
       };
       const text = JSON.stringify(project(detail, p, proj));
