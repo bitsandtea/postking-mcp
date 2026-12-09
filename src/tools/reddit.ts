@@ -276,6 +276,7 @@ export function registerRedditTools(server: McpServer) {
       "List saved Reddit posts (outputs of reddit_rewrite). Cursor-paginated.",
       "Returns { posts: [{ id, platform, content, outputData, sessionId, voiceId, createdAt, metrics }], nextCursor }.",
       "outputData contains: redditTitle, body, notes, wordCount, angle, length, subreddit, variationIndex, check.",
+      "Each post also has `assets` (media attached to the draft: [{ id, url, name, format }]) and `postKind` (text | image | gallery | video). Change them with reddit_set_post_media.",
       "Each post has `status` and a `check` summary: state passed (approved, ready) | needs_review | blocked | unchecked, with rule_breaks (rule + quoted words) or issues explaining why, and `ready_to_post`. needs_review and blocked drafts are NOT approved — do not post them as they are.",
       "Each post also has `metrics` once it has been published and synced from Reddit: { views (Reddit's approximate count, null if Reddit showed none), viewsText, upvotes (net score), upvoteRatio, comments, opReplies (our replies in the thread), subreddit, permalink, postedAt, status live|removed|hidden|deleted, lastSyncedAt }. metrics null = not published/synced yet (not zero). For rollups and trends use reddit_performance.",
       "Flow step 4 of 4: pool → suggest → rewrite → LIST_POSTS.",
@@ -296,12 +297,33 @@ export function registerRedditTools(server: McpServer) {
     }
   );
 
+  // ── Set the media on a saved reddit draft ─────────────────────────────────
+  server.tool(
+    "reddit_set_post_media",
+    [
+      "Attach image, gallery or video media from the brand's asset library to a saved Reddit draft (a post from reddit_rewrite / reddit_list_posts). Replaces whatever media the draft had; pass an empty assetIds to clear it back to a text post.",
+      "The post kind follows the files: 1 image = image post, 2-20 images = gallery, exactly 1 video = video post. Images are jpg/png/gif/webp, video is mp4/mov; images and video can't be mixed. Get asset ids from list_assets, or upload first with upload_asset / import_asset_from_url.",
+      "Returns { postKind, assets, warning }. warning is set when the subreddit is known not to allow that kind of post (e.g. \"r/x doesn't allow video posts.\"); the media is still saved, so tell the user and consider another sub or kind.",
+      "Nothing is posted to Reddit. The user sends the draft from the dashboard with the PostKing browser extension, which attaches the files on Reddit's submit page; the extension falls back to filling only the title if Reddit's page won't take the upload.",
+    ].join(" "),
+    {
+      postId: z.string().describe("Saved Reddit draft id (from reddit_list_posts)"),
+      assetIds: z.array(z.string().min(1)).max(20).describe("Asset ids in display order. [] clears the media."),
+      brandId: brandOpt,
+    },
+    async ({ postId, assetIds, brandId }) => {
+      const id = requireBrandId(brandId);
+      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/reddit/posts/${encodeURIComponent(postId)}/media`, { assetIds });
+      return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+    }
+  );
+
   // ── Discover subreddits by user-directed search (sync, 15 credits) ────────
   server.tool(
     "reddit_discover_subreddits",
     [
       "Search Reddit for subreddits in any direction the user chooses — this is how you find communities BEYOND the brand-signal pool (reddit_generate_pool only uses brand signals; this takes explicit queries).",
-      "Pass 1-8 search queries. Returns a ranked list sorted by subscribers desc, each row flagged already_in_pool (already in THIS brand's pool) and already_cached (already known to the platform), with found_via listing which queries surfaced it. NSFW and non-public subreddits are always excluded.",
+      "Pass 1-8 search queries. Returns a ranked list sorted by subscribers desc, each row flagged already_in_pool (already in THIS brand's pool) and already_cached (already known to the platform), with found_via listing which queries surfaced it. Non-public subreddits are always excluded. Adult (NSFW) communities are included only for brands marked Adult (NSFW).",
       "A good `context` string is what disambiguates ambiguous queries — e.g. 'hermes' the AI-agent framework vs the fashion brand vs parcel delivery. Describe what the brand actually wants and what to exclude. `minSubs` (minimum member count) defaults to 500; communities under 500 members are not worth a post. Each row shows activity ('last post N days ago') and `tiny`; say plainly when a sub is under 500 members or inactive (no post in 30 days).",
       "Costs 15 credits per call, flat, regardless of cache state (the relevance filter always runs fresh against your context).",
       "short {display_name,subscribers,already_in_pool,activity,tiny}; medium adds title, truncated public_description, found_via, already_cached; full = raw.",

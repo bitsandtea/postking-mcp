@@ -187,14 +187,12 @@ interface LpDraft {
   [k: string]: unknown;
 }
 
-/** Retry hint for a stale apply: `force` only exists for section-model sessions. */
-export function staleApplyHint(raw: boolean, rerunOfSessionId?: string): string {
-  if (raw && rerunOfSessionId) {
-    return ` This raw-HTML edit no longer fits the current page. Call vibe_edit_landing_page with rerunOfSessionId="${rerunOfSessionId}" to run it again for free (no credits; force does not apply to raw-HTML pages).`;
+/** Retry hint for a stale apply, driven by the server's `rerunAvailable` / `rerunOfSessionId`. */
+export function staleApplyHint(rerunAvailable: boolean, rerunOfSessionId?: string): string {
+  if (rerunAvailable && rerunOfSessionId) {
+    return ` The page changed since this edit was made. Call vibe_edit_landing_page with rerunOfSessionId="${rerunOfSessionId}" to run it again for free (no credits).`;
   }
-  return raw
-    ? " This raw-HTML edit no longer fits the current page. Run vibe_edit_landing_page again (force does not apply to raw-HTML pages)."
-    : " Re-run vibe_edit_landing_page against the current draft, or retry apply_vibe_edit with force=true to layer the selected changes onto the current draft.";
+  return " The page changed since this edit was made and a free re-run is not available. Start a new edit with vibe_edit_landing_page.";
 }
 
 /**
@@ -383,6 +381,10 @@ interface ApplyVibeEditResult {
   applied?: number;
   skipped?: number;
   previousVersionId?: string | number;
+  /** Changes not written because the page no longer holds what the edit was made against. */
+  skippedChanges?: { path: string; reason: string }[];
+  /** True when this edit was already applied; nothing new was written. */
+  alreadyApplied?: boolean;
   [k: string]: unknown;
 }
 
@@ -700,7 +702,8 @@ export function registerLpTools(server: McpServer) {
     "regenerate_landing_page",
     [
       "Re-generate a landing page's entire content using AI (whole-page only; for targeted changes use vibe_edit_landing_page).",
-      "Returns an operationId — poll with get_job to track progress.",
+      "Kept from the current draft unless the new content sets them: config (analytics ids, custom head code, ...), site metadata, navigation, freeform HTML sections, section order/visibility, footer link columns and slot assignments (including other pages' slot maps). Generated sections are replaced.",
+      "Returns { operationId, pollUrl } — poll with get_job(pollUrl: <the returned pollUrl>), NOT the bare operationId. A run that stops updating is reported as failed after about 10 minutes; start it again. A second call while one is still running returns 409.",
       "For targeted edits to an existing page, prefer vibe_edit_landing_page.",
     ].join(" "),
     {
@@ -725,7 +728,7 @@ export function registerLpTools(server: McpServer) {
     [
       "Converts an imported raw-HTML landing page (import_landing_page_html) to section-based so side pages can be structured JSON.",
       "Keeps theme/nav/footer/domain; creates a new DRAFT version and regenerates hero/features/cta sections. The prior raw version stays restorable (restore_lp_version flips it back). The published version is NOT changed until you publish_landing_page.",
-      "Returns an operationId — poll with get_job (or GET .../generate/status) until completed, review, then publish_landing_page.",
+      "Returns { operationId, pollUrl } — poll with get_job(pollUrl: <the returned pollUrl>), NOT the bare operationId, until completed, review, then publish_landing_page.",
       "Also returns textSidePages ({slug, briefIds}): once the conversion job completes, re-run seo_generate_side_page (brief mode, existing briefIds) for each text side page — side-page generation reads the parent's DRAFT, so no publish is needed first. Publish the parent (publish_landing_page) for the side pages to appear in public exports / list_content_changes.",
       "Errors with 409 if the page is not raw HTML.",
     ].join(" "),
@@ -763,12 +766,12 @@ export function registerLpTools(server: McpServer) {
       instructions: z
         .string()
         .optional()
-        .describe("Natural-language edit instructions, e.g. 'Make the CTA more urgent'. Required unless rerunOfSessionId is set (then it defaults to the original instructions)."),
+        .describe("Natural-language edit instructions, e.g. 'Make the CTA more urgent'. Required unless rerunOfSessionId is set (a re-run always repeats the original instructions)."),
       rerunOfSessionId: z
         .string()
         .optional()
         .describe(
-          "FREE re-run: the operationId of a completed raw-HTML edit that apply_vibe_edit rejected as stale (details.rerunOfSessionId) and was never applied. No credits are charged; the same instructions are used unless you pass new ones."
+          "FREE re-run: the operationId of a completed edit that apply_vibe_edit rejected as stale (details.rerunOfSessionId) and was never applied. No credits are charged; the ORIGINAL instructions are repeated and any `instructions` you pass here are ignored."
         ),
       scope: z
         .enum(["full", "section"])
@@ -872,7 +875,8 @@ export function registerLpTools(server: McpServer) {
       "Applies a completed vibe edit (from vibe_edit_landing_page) to the DRAFT as ONE new version.",
       "Pass exactly one of: all=true (accept every change), indices (subset by their `index` from get_vibe_edit_status), or paths (subset by their `path`).",
       "This does NOT publish — call publish_landing_page next to go live. Can be undone via restore_lp_version using the returned previousVersionId.",
-      "If the draft has moved on since the edit was proposed (stale session), this returns a structured { error: 'stale_session', ... } payload instead of applying — for section-model pages either re-run vibe_edit_landing_page against the current draft, or retry this call with force=true to layer the selected changes onto the current draft. For raw-HTML pages (details.raw=true) the edit no longer fits the current page: call vibe_edit_landing_page with rerunOfSessionId (from the payload) to run it again for free — force never helps there.",
+      "If the edit was already applied (for example a retry after a lost response) the call succeeds with alreadyApplied:true and writes nothing. skippedChanges lists changes that were left out because the page no longer holds what the edit was made against.",
+      "If the draft has moved on since the edit was proposed (stale session), this returns a structured { error: 'stale_session', rerunAvailable, rerunOfSessionId?, ... } payload instead of applying. When rerunAvailable is true, call vibe_edit_landing_page with rerunOfSessionId (from the payload) to run it again for free; otherwise start a new edit. For section-model pages you can instead retry this call with force=true to layer the selected changes onto the current draft (raw-HTML pages cannot use force).",
     ].join(" "),
     {
       slug: z.string().describe("Landing page slug"),
@@ -923,10 +927,11 @@ export function registerLpTools(server: McpServer) {
                   message:
                     (err.message || "The draft has moved on since this vibe edit was proposed.") +
                     staleApplyHint(
-                      err.details?.raw === true,
+                      err.details?.rerunAvailable === true,
                       typeof err.details?.rerunOfSessionId === "string" ? err.details.rerunOfSessionId : undefined
                     ),
                   ...(err.details?.raw === true ? { raw: true } : {}),
+                  rerunAvailable: err.details?.rerunAvailable === true,
                   ...(typeof err.details?.rerunOfSessionId === "string"
                     ? { rerunOfSessionId: err.details.rerunOfSessionId }
                     : {}),
@@ -949,7 +954,9 @@ export function registerLpTools(server: McpServer) {
       "Set one field on a landing page section (dot-paths in `field` supported, e.g. 'plans.0.ctaUrl'), or replace a whole section with replaceSection=true.",
       "Pass the bare content-section key (e.g. 'hero', 'features', 'pricing') — the server maps it into the page's content tree. Top-level roots like slotMap, config, navigation, siteMetadata are also accepted as-is.",
       "Each call creates a new draft version — for many related changes across a page, prefer vibe_edit_landing_page instead.",
-      "Example: section='hero', field='title', value='New headline'.",
+      "Example: section='hero', field='title.prefix', value='New headline' (hero.title is an object {prefix, suffix}; writing a plain string to 'title' is rejected). A value that does not match the section's shape is rejected with the expected shape and nothing is saved.",
+      "Writing to a list field (e.g. field='items') REPLACES the whole list; to change one item use an index path like 'items.2.answer' (an index past the end of the list is rejected; use the next free index to add one).",
+      "Every call saves one new draft version.",
       "Footer link scope (section='footer', field='linkScope', value='all'|'related'): the LP-wide default for how the automatic footer columns (source:'auto', autoType side_pages/comparison_pages/blogs) are filled on its SIDE PAGES. 'all' (default) = same lists everywhere; 'related' = each side page's footer lists only the side pages and articles connected to it (same keyword cluster + internal-link graph, max 6 each; falls back to the full lists when a page has no connections yet). The main landing page footer is unaffected. Override per page with set_side_page_section({sectionId:'footer', fields:{linkScope:...}}).",
       "Pass `baseVersionId` (the page's `currentVersionId`, from view_landing_page/view_lp_draft) to opt into a staleness check: if the live version has moved on since you read it, the server rejects with a 409 instead of silently layering your change onto whatever is live now. Omit it to keep the default last-write-wins behavior. On a 409, re-fetch the page to see what changed and re-apply your edit against the new draft.",
       "Pricing plans (section='pricing', plans[]): `cta` is the button LABEL (e.g. 'Start Free Trial'), never a URL; the link goes in `url` (or `urls.monthly`/`urls.annual`, `annualUrl`). Optional `hidePrice` (boolean, default false) hides the price numeral, period and billing note for that plan (keep price: 0); `priceLabel` (e.g. 'Custom') is shown instead when hidePrice is true. A contactSales plan with price 0 and no hidePrice is also treated as hidden.",
@@ -1002,15 +1009,10 @@ export function registerLpTools(server: McpServer) {
         const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/update`, body);
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
-        // The inner route replies to a stale baseVersionId with a 409 whose body is
-        // `{ error: "<message>", code: "STALE_VERSION", details: {...} }` — `error` is a
-        // bare STRING here, not the nested `{code,message,details}` envelope object the
-        // client's error parser looks for (see `request()` in client.ts), so `err.code`
-        // and `err.details` never populate for this specific route; only `err.message`
-        // (the human-readable string) survives. Detect the conflict by status alone and
-        // relay that message rather than pretending to read a `code`/`details` that
-        // won't be there.
-        if (err instanceof ApiError && err.status === 409) {
+        // A stale baseVersionId comes back as the agent envelope with
+        // code STALE_SESSION (reason STALE_VERSION). Other 409s (for example
+        // raw-HTML mode) are passed through unchanged.
+        if (err instanceof ApiError && err.status === 409 && err.code === "STALE_SESSION") {
           return {
             content: [
               {

@@ -211,7 +211,7 @@ export function registerJobTools(server: McpServer) {
       pollUrl: z
         .string()
         .describe(
-          "Full poll URL returned by an async tool, OR a bare operationId (plus brandId param)."
+          "Full poll URL returned by an async tool, OR a bare operationId (plus brandId param). Landing-page regenerate / convert-to-sections return a pollUrl: pass that exact pollUrl (a bare operationId will not be found)."
         ),
       wait: z
         .boolean()

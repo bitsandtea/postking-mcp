@@ -19,18 +19,16 @@ describe("lpDraftHeader", () => {
 import { staleApplyHint } from "../src/tools/lp.js";
 
 describe("staleApplyHint", () => {
-  it("suggests force only for section-model sessions", () => {
-    expect(staleApplyHint(false)).toContain("force=true");
-    expect(staleApplyHint(true)).not.toContain("force=true");
-    expect(staleApplyHint(true)).toContain("vibe_edit_landing_page");
-  });
-});
-
-describe("staleApplyHint rerun", () => {
-  it("points a raw stale apply at the free rerun when a session id is offered", () => {
+  it("offers the free re-run when the server says it is available", () => {
     const hint = staleApplyHint(true, "sess_9");
     expect(hint).toContain('rerunOfSessionId="sess_9"');
     expect(hint).toContain("free");
-    expect(staleApplyHint(false, "sess_9")).toContain("force=true");
+  });
+
+  it("says a new edit is needed when no re-run is available", () => {
+    const hint = staleApplyHint(false, "sess_9");
+    expect(hint).not.toContain("rerunOfSessionId=");
+    expect(hint).toContain("new edit");
+    expect(staleApplyHint(true)).toContain("new edit");
   });
 });

@@ -723,4 +723,41 @@ export function registerBrandTools(server: McpServer) {
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
+  // ── Adult (NSFW) flag ─────────────────────────────────────────────────────
+  server.tool(
+    "get_brand_nsfw",
+    "Read whether the brand is flagged adult (NSFW). Returns { nsfw, detection } where detection.source is \"auto\" (detected from the site: age notice, adult rating tag) or \"user\" (set explicitly, never overwritten) and detection.signals lists what was found. Adult brands can use adult (over18) communities on Reddit; other brands never see them.",
+    {
+      brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
+    },
+    async ({ brandId }) => {
+      const id = requireBrandId(brandId);
+      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/nsfw`);
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    "set_brand_nsfw",
+    "Set whether the brand is adult (NSFW). Saved as the user's choice and never overwritten by auto-detection. Pass nsfw: true/false, or reset: true (alone) to drop the saved choice and detect again from the site.",
+    {
+      nsfw: z.boolean().optional().describe("true = adult brand, false = not. Required unless reset is true."),
+      reset: z.boolean().optional().describe("true = drop the saved choice and detect again. Send alone, without nsfw."),
+      brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
+    },
+    async ({ nsfw, reset, brandId }) => {
+      const id = requireBrandId(brandId);
+      let body: Record<string, unknown>;
+      if (reset) {
+        body = { reset: true };
+      } else {
+        if (nsfw === undefined) {
+          return { content: [{ type: "text" as const, text: "Pass either nsfw (true/false) or reset: true." }] };
+        }
+        body = { nsfw };
+      }
+      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/nsfw`, body);
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    }
+  );
 }

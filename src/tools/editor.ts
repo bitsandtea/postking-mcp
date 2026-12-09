@@ -35,7 +35,7 @@ export function registerEditorTools(server: McpServer) {
 
   server.tool(
     "humanize_text",
-    "De-slop pass: replaces stock LLM phrasing — filler, hedges, canned transitions — with plainer, more specific prose, optionally tuned to a platform. A writing-quality tool: it does not change the fact that the text was AI-generated and must not be used to conceal AI authorship where disclosure is required.",
+    "Costs credits: 3 (up to 300 words), 8 (up to 1,500), 20 (up to 4,000), 35 (longer), plus 5 with a shallow voice or the same length price again with a deep voice. De-slop pass: replaces stock LLM phrasing — filler, hedges, canned transitions — with plainer, more specific prose, optionally tuned to a platform. A writing-quality tool: it does not change the fact that the text was AI-generated and must not be used to conceal AI authorship where disclosure is required.",
     {
       text: z.string().describe("Text to humanize"),
       platform: z
@@ -43,11 +43,15 @@ export function registerEditorTools(server: McpServer) {
         .optional()
         .describe("Platform context: x | linkedin | instagram | threads | facebook"),
       language: languageParam("Which language the text is treated as (and rewritten in); omit to use the brand's configured content language."),
+      voiceProfileId: z
+        .string()
+        .optional()
+        .describe("Optional voice to rewrite in (see list_voices). Must be the brand's own voice or a public one; costs extra credits."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ text, platform, language, brandId }) => {
+    async ({ text, platform, language, voiceProfileId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language });
+      const data = await api.post(`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language, voiceProfileId });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };

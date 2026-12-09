@@ -608,6 +608,8 @@ export function registerBlogTools(server: McpServer) {
           breadcrumbSchema: a.breadcrumbSchema ?? null,
           relatedPosts: a.relatedPosts ?? null,
           promotedSidePages: a.promotedSidePages ?? null,
+          // In-article side-page cards: { mode: "auto" | "manual", pills: [{ sidePageId, name, url }] }.
+          conversionLinks: a.conversionLinks ?? null,
           ...projectCtas(a),
           previewUrl,
           editUrl,
@@ -641,7 +643,7 @@ export function registerBlogTools(server: McpServer) {
   server.tool(
     "update_blog_article",
     [
-      "Edit a blog article — title, content, excerpt, SEO fields, status, author, category, featured/header image, CTA, URL slug, or which publication it lives under. Set status='published' to make it live on your PostKing blog.",
+      "Edit a blog article — title, content, excerpt, SEO fields, status, author, category, featured/header image, CTA, URL slug, or which publication it lives under. Set status='published' to make it live on your PostKing blog. `conversionLinks` overrides the in-article side-page cards (ids/slugs, max 3; [] none; null back to automatic).",
       "CTA (call-to-action) is structured data, NOT part of the article body — never write CTA markup into `content`.",
       "Use `cta: { url, label, headline, body }` to set it (url is required when enabling), or `cta: { enabled: false }` to remove it.",
       "`cta`, `sidePageInfo`, and `ctas` are mutually exclusive — send only one. Pass `sidePageInfo` only if you need to link to an existing side page by id/slug (from list_side_pages) instead of a raw url; either way, malformed CTA shapes are now rejected by the server rather than silently persisted, so pass exactly the documented fields.",
@@ -672,6 +674,12 @@ export function registerBlogTools(server: McpServer) {
         .nullable()
         .optional()
         .describe("Per-article override of where this article's authority links render: \"inline\" (woven into the prose) or \"footer\" (end-of-article list). null clears the override back to inheriting the brand-level default (itself defaulting to \"footer\")."),
+      conversionLinks: z
+        .array(z.string().min(1))
+        .max(3)
+        .nullable()
+        .optional()
+        .describe("Override the in-article side-page cards: list of side page ids/slugs (max 3), [] for none, null to go back to automatic. Order is kept. Each must be a published side page of this brand (unknown returns 404). Omit to leave unchanged. get_blog_article shows the current cards and whether they are auto or manual."),
       featuredImageUrl: z.string().optional().describe("The header/featured image — pass an image URL, a brand-asset URL (the `fileUrl` from list_assets — an absolute CDN URL, e.g. https://cdn.postking.app/assets/<brandId>/...), or a data: URI; bare legacy /assets/... paths are still accepted as input; external URLs are auto-downloaded when the article is published; pass an empty string to remove the current image."),
       featuredImageAlt: z.string().optional().describe("Alt text for the featured/header image"),
       featuredImageDescription: z.string().optional().describe("Description/caption for the featured/header image"),
@@ -730,7 +738,7 @@ export function registerBlogTools(server: McpServer) {
       linkRel: linkRelParam.optional(),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, redirectTo, robots, linkRel, brandId }) => {
+    async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, conversionLinks, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, redirectTo, robots, linkRel, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
         postTitle: title,
@@ -745,6 +753,7 @@ export function registerBlogTools(server: McpServer) {
         categoryId,
         postFeatured: featured,
         authorityLinkPlacement,
+        conversionLinks,
         postImage: featuredImageUrl,
         postImageAlt: featuredImageAlt,
         postImageDesc: featuredImageDescription,

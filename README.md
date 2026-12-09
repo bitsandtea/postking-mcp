@@ -111,6 +111,8 @@ _Available on stdio/local transport only. Remote HTTP transport authenticates vi
 | `get_brand_mediums` | Read which publishing platforms a brand posts to |
 | `get_business_type` | Read what the brand sells (software, product, local business, service) for structured data |
 | `set_business_type` | Set the business type (or `reset: true` to re-detect) |
+| `get_brand_nsfw` | Read whether the brand is flagged adult (NSFW) and how it was set |
+| `set_brand_nsfw` | Set the adult (NSFW) flag (or `reset: true` to re-detect) |
 | `get_brand_content_language` | Read the language a brand's AI-generated content is written in, plus the supported set |
 | `set_brand_content_language` | Set the generation language for all future content — `en`, `es`, `pt-BR`, `de`, `fr`, `cs` |
 | `get_onboarding_status` | Poll background audience analysis + theme generation (step 3 of onboarding) |
@@ -175,6 +177,7 @@ _Reddit is a repurpose-to-Reddit workflow, not a scheduled publishing medium. Fl
 | `reddit_suggest` | Sync: suggest up to 8 best-fit subreddits for a specific piece of content, each with 2-3 posting angles, promotion mode, and buyer intent |
 | `reddit_rewrite` | Async: rewrite a blog article or raw content as a native Reddit post for a target subreddit |
 | `reddit_list_posts` | List saved Reddit posts (outputs of `reddit_rewrite`), cursor-paginated |
+| `reddit_set_post_media` | Attach library images (gallery up to 20) or one video to a saved Reddit draft, or clear it; the post kind follows the files and a warning flags subs that don't allow it |
 
 ### Blog
 | Tool | Description |
