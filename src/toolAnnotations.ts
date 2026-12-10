@@ -52,6 +52,9 @@ const EXPLICIT_HINTS: Record<string, Hints> = {
   // checks — a write, despite the read-only "search_" prefix.
   search_index_check: WRITE,
 
+  // Replaces a draft's body and re-queues it: same input, same result.
+  reply_draft_update: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+
   revoke_api_key: DESTRUCTIVE,
   disconnect_social_account: DESTRUCTIVE,
   remove_brand_language: DESTRUCTIVE,

@@ -29,8 +29,8 @@ const draft = { id: "d1", status: "queued" };
 describe("reply draft tools", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("registers exactly three tools (no filled/done setter)", () => {
-    expect([...tools.keys()].sort()).toEqual(["reddit_performance", "reply_draft_cancel", "reply_draft_create", "reply_drafts_list"]);
+  it("registers exactly these tools (no filled/done setter)", () => {
+    expect([...tools.keys()].sort()).toEqual(["reddit_performance", "reply_draft_cancel", "reply_draft_create", "reply_draft_update", "reply_drafts_list"]);
   });
 
   it("create: description carries the contract sentence", () => {
@@ -90,6 +90,30 @@ describe("reply draft tools", () => {
     api.delete.mockResolvedValue({ draft: { id: "a b", status: "cancelled" } });
     expect(await run("reply_draft_cancel", { draftId: "a b" })).toMatchObject({ cancelled: true });
     expect(api.delete).toHaveBeenCalledWith("/api/agent/v1/reply-drafts/a%20b");
+  });
+
+  it("update: PATCHes body by encoded id, humanize omitted when false", async () => {
+    api.patch.mockResolvedValue({ draft, humanized: false });
+    expect(await run("reply_draft_update", { id: "a b", body: "new", humanize: false })).toMatchObject({ updated: true, humanized: false, draft });
+    expect(api.patch).toHaveBeenCalledWith("/api/agent/v1/reply-drafts/a%20b", { body: "new" });
+  });
+
+  it("update: humanize=true is sent and ruleNote surfaced", async () => {
+    api.patch.mockResolvedValue({ draft, humanized: true, ruleCheck: { note: "r/x does not allow links." } });
+    const out = await run("reply_draft_update", { id: "d1", body: "new", humanize: true });
+    expect(out).toMatchObject({ humanized: true, ruleNote: "r/x does not allow links." });
+    expect(api.patch).toHaveBeenCalledWith("/api/agent/v1/reply-drafts/d1", { body: "new", humanize: true });
+  });
+
+  it("update: 409 surfaces the server message; description names editable statuses", async () => {
+    const msg = "This reply is already done and can't be edited.";
+    api.patch.mockRejectedValue(new ApiError(409, msg));
+    await expect(run("reply_draft_update", { id: "d1", body: "x" })).rejects.toThrow(msg);
+    expect(descriptions.get("reply_draft_update")).toContain("queued, filled, failed or stale");
+  });
+
+  it("annotations: update is a non-destructive idempotent write", () => {
+    expect(annotationsFor("reply_draft_update")).toMatchObject({ destructiveHint: false, readOnlyHint: false, idempotentHint: true });
   });
 
   it("annotations: cancel is destructive, list is read-only, create is a plain write", () => {

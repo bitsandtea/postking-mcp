@@ -8,6 +8,7 @@ import { requireBrandId } from "../state.js";
  * PostKing browser extension to fill in the user's own Chrome. The server is
  * only a mailbox; the extension fills the box and the user clicks submit.
  * There is deliberately no tool for filled/done — that is the extension's job.
+ * reply_draft_update edits the body of a not-yet-posted draft (PATCH) and re-queues it.
  * Proxies `/api/agent/v1/brands/{id}/reply-drafts` and `/api/agent/v1/reply-drafts/{id}`.
  */
 
@@ -101,6 +102,40 @@ export function registerReplyDraftTools(server: McpServer) {
     async ({ draftId }) => {
       const data = await api.delete<{ draft?: unknown }>(`/api/agent/v1/reply-drafts/${encodeURIComponent(draftId)}`);
       return json({ cancelled: true, draft: data?.draft ?? null });
+    }
+  );
+
+  // ── reply_draft_update ───────────────────────────────────────────────
+  server.tool(
+    "reply_draft_update",
+    [
+      "Edit the text of a reply draft. Only drafts that are queued, filled, failed or stale can be edited; posted, removed, done or cancelled drafts are refused with a 409.",
+      "Saving re-queues the draft (status queued, error and filledAt cleared) so the PostKing extension fills the new text in the user's browser; the user still reviews and posts it themselves. Text already put into a Reddit/Quora box is not removed.",
+      "body is the full replacement text, 1-10,000 characters. humanize (boolean, default false): run PostKing's anti-slop + humanizer pass on the body before it's stored; if the pass fails nothing is saved. Free.",
+      "Reddit drafts get the same community-rules check as reply_draft_create: where links are not allowed they are rewritten or reported. Read ruleNote in the result. Returns { updated, humanized, draft, ruleNote? }. Get ids from reply_drafts_list.",
+    ].join(" "),
+    {
+      id: z.string().min(1).describe("Draft id from reply_draft_create or reply_drafts_list."),
+      body: z.string().min(1).max(10000).describe("The new reply text (markdown for Reddit), 1-10,000 characters."),
+      humanize: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Run PostKing's anti-slop + humanizer pass on the body before it's stored. The stored text is the cleaned version."),
+    },
+    async ({ id, body, humanize }) => {
+      const data = await api.patch<{ draft?: unknown; humanized?: boolean; ruleCheck?: { note?: string | null } | null }>(
+        `/api/agent/v1/reply-drafts/${encodeURIComponent(id)}`,
+        { body, ...(humanize ? { humanize: true } : {}) }
+      );
+      const note = data?.ruleCheck?.note;
+      return json({
+        updated: true,
+        humanized: data?.humanized ?? false,
+        draft: data?.draft ?? null,
+        ...(note ? { ruleNote: note } : {}),
+        next: "The draft is queued again; the extension fills the new text within about a minute if Chrome is open. Check progress with reply_drafts_list.",
+      });
     }
   );
 
