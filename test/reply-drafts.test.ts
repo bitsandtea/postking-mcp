@@ -74,6 +74,18 @@ describe("reply draft tools", () => {
     expect(api.get).toHaveBeenCalledWith("/api/agent/v1/brands/b1/reply-drafts");
   });
 
+  it("list: Quora drafts pass the quora field through; description explains it", async () => {
+    const quora = { answerUrl: "https://www.quora.com/q/answer/Me", views: 10, upvotes: 2, shares: 0, comments: 1, status: "live", collapseType: null, lastSyncedAt: "2026-12-10T10:00:00.000Z" };
+    api.get.mockResolvedValue({ drafts: [{ ...draft, platform: "quora", quora }, { ...draft, id: "d2", quora: null }] });
+    const out = (await run("reply_drafts_list")) as { drafts: Array<{ quora: unknown }> };
+    expect(out.drafts[0].quora).toEqual(quora);
+    expect(out.drafts[1].quora).toBeNull();
+    const d = descriptions.get("reply_drafts_list") ?? "";
+    expect(d).toContain("`quora` field");
+    expect(d).toContain("views, upvotes, shares, comments");
+    expect(d).toContain("about twice a day");
+  });
+
   it("list: single status and limit", async () => {
     api.get.mockResolvedValue({ drafts: [] });
     await run("reply_drafts_list", { status: "queued", limit: 5 });

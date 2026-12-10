@@ -67,7 +67,8 @@ export function registerReplyDraftTools(server: McpServer) {
     [
       "List the brand's reply drafts, oldest first. Free, read-only.",
       "status filter: one of queued | filled | posted | removed | stale | done | failed | cancelled, or an array of them. Omit for all. limit 1-100 (default 50).",
-      "queued = waiting for the extension; filled = text is in the box, waiting for the user to post; posted = the extension found it live on Reddit; removed = mods removed it or it is hidden from the public; stale = filled over 72h ago and never found live (re-queue it); done = user marked it posted (Quora / manual); failed = see `error`; cancelled.",
+      "queued = waiting for the extension; filled = text is in the box, waiting for the user to post; posted = the extension found it live on Reddit or Quora; removed = mods removed it or it is hidden from the public; stale = filled over 72h ago and never found live (re-queue it); done = user marked it posted (Quora / manual); failed = see `error`; cancelled.",
+      "Quora drafts also carry a `quora` field once the extension has found the answer live: { answerUrl, views, upvotes, shares, comments, status: live | removed, collapseType, lastSyncedAt }. The numbers are filled in by the extension's Quora sync about twice a day (lastSyncedAt says how fresh they are); `quora` is null until an answer was matched, and Reddit drafts never have it. A Quora draft moves to posted when the answer is found live and to removed when Quora deleted, hid or collapsed it.",
     ].join(" "),
     {
       status: z
