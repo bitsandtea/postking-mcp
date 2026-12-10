@@ -25,7 +25,7 @@ export function registerReplyDraftTools(server: McpServer) {
     [
       "Queues a draft. The PostKing extension fills it in the user's browser. The user posts it.",
       "Queue a reply for a Reddit thread (comment) or a Quora question (answer). Needs the PostKing Chrome extension installed and logged in with this brand selected; it checks for queued drafts about once a minute, opens the thread, and fills the comment/answer box. Nothing is ever submitted automatically: the user reviews the text and clicks Comment/Post themselves.",
-      "Max 10 drafts per brand per day (11th is refused with a 429).",
+      "Max 10 drafts per brand per day (11th is refused with a 429). Drafts cancelled before the extension filled them don't count. To bring back a cancelled draft, use reply_draft_update instead of creating a new one.",
       "threadUrl: Reddit must be a thread URL like https://www.reddit.com/r/<sub>/comments/<id>/…; Quora must be a question URL like https://www.quora.com/<question-slug> (not a profile, space, topic or /answer/ link). platform must match the URL. body is 1-10,000 characters.",
       "humanize (boolean, default false): runs PostKing's anti-slop + humanizer pass on the body before it's stored; the stored text is the cleaned version. Markdown (lists, bold, links, code) is kept; if the pass fails nothing is stored. Free.",
       "Reddit only: the community's rules are checked before saving. Where links or self-promotion are not allowed, markdown links are reduced to their text and links to the brand's own site are replaced with the brand name (third-party links are left and reported). If the rules cannot be loaded, the body is saved unchanged. The result includes ruleCheck (subreddit, policy, reason, linksReplaced, linksLeft, note); read ruleCheck.note.",
@@ -93,7 +93,7 @@ export function registerReplyDraftTools(server: McpServer) {
   server.tool(
     "reply_draft_cancel",
     [
-      "Cancel a reply draft (sets status to cancelled; terminal). Works on queued, filled or failed drafts.",
+      "Cancel a reply draft (sets status to cancelled). Works on queued, filled or failed drafts. A cancelled draft can be brought back with reply_draft_update, which re-queues it without using a new daily slot.",
       "Cancelling does not remove text the extension already put into a Reddit/Quora box in the user's browser, and a draft that is already done cannot be cancelled (409). Get ids from reply_drafts_list.",
     ].join(" "),
     {
@@ -109,7 +109,7 @@ export function registerReplyDraftTools(server: McpServer) {
   server.tool(
     "reply_draft_update",
     [
-      "Edit the text of a reply draft. Only drafts that are queued, filled, failed or stale can be edited; posted, removed, done or cancelled drafts are refused with a 409.",
+      "Edit the text of a reply draft. Drafts that are queued, filled, failed, stale or cancelled can be edited (editing a cancelled draft re-queues it, the way to bring one back without a new daily slot); posted, removed or done drafts are refused with a 409.",
       "Saving re-queues the draft (status queued, error and filledAt cleared) so the PostKing extension fills the new text in the user's browser; the user still reviews and posts it themselves. Text already put into a Reddit/Quora box is not removed.",
       "body is the full replacement text, 1-10,000 characters. humanize (boolean, default false): run PostKing's anti-slop + humanizer pass on the body before it's stored; if the pass fails nothing is saved. Free.",
       "Reddit drafts get the same community-rules check as reply_draft_create: where links are not allowed they are rewritten or reported. Read ruleNote in the result. Returns { updated, humanized, draft, ruleNote? }. Get ids from reply_drafts_list.",

@@ -109,7 +109,7 @@ describe("reply draft tools", () => {
     const msg = "This reply is already done and can't be edited.";
     api.patch.mockRejectedValue(new ApiError(409, msg));
     await expect(run("reply_draft_update", { id: "d1", body: "x" })).rejects.toThrow(msg);
-    expect(descriptions.get("reply_draft_update")).toContain("queued, filled, failed or stale");
+    expect(descriptions.get("reply_draft_update")).toContain("queued, filled, failed, stale or cancelled");
   });
 
   it("annotations: update is a non-destructive idempotent write", () => {
