@@ -17,6 +17,7 @@ export const SOCIAL_PERFORMANCE_SECTIONS = [
   "bestTimes",
   "byTheme",
   "byFormat",
+  "search",
 ] as const;
 export const SOCIAL_PERFORMANCE_PLATFORMS = ["x", "facebook", "linkedin", "linkedin_company", "threads", "instagram"] as const;
 
@@ -113,6 +114,27 @@ function bestTimesShape(detail: Detail, bt: Obj): Obj {
   };
 }
 
+/** 180: Google Search traffic to the brand's social profiles. `ai` is INSIDE totals — never add. */
+function searchShape(detail: Detail, v: unknown): Obj {
+  const sec = asObj(v);
+  if (detail === "full") return sec;
+  const pageCap = detail === "short" ? 3 : 10;
+  return {
+    ...pickKeys(sec, ["days", "period"]),
+    profiles: asRows(sec.profiles).map((p) => {
+      const pages = asRows(p.topPages);
+      const out: Obj = {
+        ...pickKeys(p, ["platform", "handle", "siteUrl", "lastSyncedAt", "totals", "previousTotals", "bySurface", "ai"]),
+        topPages: pages.slice(0, pageCap),
+        ...(pages.length > pageCap ? { topPagesTotal: pages.length, truncated: true } : {}),
+      };
+      if (detail === "medium") out.timeseries = (Array.isArray(p.timeseries) ? p.timeseries : []).slice(-30);
+      return out;
+    }),
+    note: "ai = clicks/impressions where Google's AI features showed the profile; they are already inside totals and bySurface, never add them. Google gives no position or query data here.",
+  };
+}
+
 const TIMESERIES_CAP = 12;
 
 function timeseriesShape(detail: Detail, t: Obj): Obj {
@@ -146,6 +168,7 @@ export function shapeSocialPerformance(data: unknown, detail: Detail, sections?:
   if (raw.bestTimes !== undefined && want("bestTimes")) out.bestTimes = bestTimesShape(detail, asObj(raw.bestTimes));
   if (raw.byTheme !== undefined && want("byTheme")) out.byTheme = groupsShape(detail, raw.byTheme);
   if (raw.byFormat !== undefined && want("byFormat")) out.byFormat = groupsShape(detail, raw.byFormat);
+  if (raw.search !== undefined && want("search")) out.search = searchShape(detail, raw.search);
   if (raw.timeseries !== undefined && want("timeseries") && detail !== "short") out.timeseries = timeseriesShape(detail, asObj(raw.timeseries));
   if (raw.cadence !== undefined && want("cadence")) out.cadence = cadenceShape(detail, asObj(raw.cadence));
   const notes = Array.isArray(raw.notes) ? raw.notes : [];

@@ -167,6 +167,25 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
+      // ── OpenAI Apps domain verification ─────────────────────────────────────
+      // Plain-text token only, no auth. Token comes from OPENAI_APPS_CHALLENGE
+      // (shown in the OpenAI dashboard after the plugin ZIP is uploaded).
+      if (req.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge") {
+        const challenge = process.env.OPENAI_APPS_CHALLENGE?.trim();
+        if (!challenge) {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          res.end("not configured");
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/plain; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+        });
+        res.end(challenge);
+        return;
+      }
+
       // ── Static server card (SEP-1649) for scanners that can't do OAuth ──────
       if (req.method === "GET" && url.pathname === "/.well-known/mcp/server-card.json") {
         if (!serverCardPromise) serverCardPromise = buildServerCard();
