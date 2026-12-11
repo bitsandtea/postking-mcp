@@ -17,11 +17,11 @@ const MCP_REMOTE_URL = "https://mcp.postking.app/mcp";
 
 /** Guidance shown when a login/logout tool is called on the http (OAuth) transport. */
 const REMOTE_AUTH_EXPLAINER = [
-  "This connection authenticates via an OAuth bearer token supplied by your MCP client — there is no device-code flow to run here.",
+  "This connection authenticates via a bearer token supplied by your MCP client (an OAuth access token or a PostKing API key) — there is no device-code flow to run here.",
   "",
   "Your MCP client should have completed OAuth (dynamic client registration + PKCE) before this session was created. If tool calls are failing with auth errors, the fix is on the client side — reconnect / re-authorize — not by calling login_start/login_complete/logout.",
   "",
-  "To (re-)connect a remote client such as Hermes with a PostKing API key instead of interactive OAuth:",
+  "To (re-)connect a remote client such as Hermes, n8n or Zapier with a PostKing API key (pk_live_…) instead of interactive OAuth, send it as `Authorization: Bearer <your-api-key>`:",
   "",
   "```bash",
   "hermes mcp remove postking-remote 2>/dev/null || true",

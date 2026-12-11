@@ -15,6 +15,7 @@ export interface IntrospectionResult {
   brand_id: string | null;
   brand_ids?: string[];
   client_id: string | null;
+  /** Unix seconds; Infinity for API keys with no expiry. */
   exp: number;
 }
 
@@ -32,6 +33,7 @@ interface IntrospectionResponse {
   client_id?: string | null;
   exp?: number;
   aud?: string | string[];
+  token_type?: "oauth" | "api_key";
 }
 
 const CACHE_TTL_MS = 45_000;
@@ -111,20 +113,30 @@ export async function introspectToken(token: string): Promise<IntrospectionResul
     throw Object.assign(new Error("Token is not active"), { status: 401 });
   }
 
+  // Regular API keys (pk_live_*) have no audience and an optional expiry.
+  // Anything not explicitly tagged "api_key" is treated as OAuth (fail closed).
+  const isApiKey = data.token_type === "api_key";
+
   // Check expiry against wall clock
   const nowSecs = Math.floor(Date.now() / 1000);
-  if (data.exp === undefined || data.exp < nowSecs) {
-    throw Object.assign(new Error("Token has expired or has no expiry"), { status: 401 });
+  if (data.exp !== undefined && data.exp < nowSecs) {
+    throw Object.assign(new Error("Token has expired"), { status: 401 });
+  }
+  if (data.exp === undefined && !isApiKey) {
+    throw Object.assign(new Error("Token has no expiry"), { status: 401 });
   }
 
   // Audience check — fail CLOSED (RFC 8707): absent aud is a rejection, not a pass.
-  const resourceUri = oauthConfig.resourceUri;
-  const audList = Array.isArray(data.aud) ? data.aud : data.aud ? [data.aud] : [];
-  if (!audList.includes(resourceUri)) {
-    throw Object.assign(
-      new Error(`Token audience does not include this resource (${resourceUri})`),
-      { status: 401 }
-    );
+  // API keys are not audience-bound; they are validated server-side per request.
+  if (!isApiKey) {
+    const resourceUri = oauthConfig.resourceUri;
+    const audList = Array.isArray(data.aud) ? data.aud : data.aud ? [data.aud] : [];
+    if (!audList.includes(resourceUri)) {
+      throw Object.assign(
+        new Error(`Token audience does not include this resource (${resourceUri})`),
+        { status: 401 }
+      );
+    }
   }
 
   const result: IntrospectionResult = {
@@ -133,7 +145,7 @@ export async function introspectToken(token: string): Promise<IntrospectionResul
     brand_id: data.brand_id ?? null,
     brand_ids: data.brand_ids,
     client_id: data.client_id ?? null,
-    exp: data.exp,
+    exp: data.exp ?? Number.POSITIVE_INFINITY,
   };
 
   cache.set(hash, { result, cachedAt: Date.now() });

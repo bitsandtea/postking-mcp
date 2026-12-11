@@ -11,7 +11,7 @@ Connect Claude (Desktop, Cursor, or any MCP client) to your PostKing account and
 
 The server exposes **343 tools across 42 modules** — full parity with the `postking-cli`.
 
-> **Transport note:** All 343 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the OAuth bearer-token model instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
+> **Transport note:** All 343 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
 
 ## Get connected
 
@@ -90,7 +90,7 @@ You never need to log in again. The token is permanent.
 ## What you can do
 
 ### Authentication
-_Available on stdio/local transport only. Remote HTTP transport authenticates via OAuth bearer token before the session is created._
+_Available on stdio/local transport only. Remote HTTP transport authenticates via an OAuth bearer token or a PostKing API key (`Authorization: Bearer pk_live_…`, e.g. for n8n/Zapier) before the session is created._
 
 | Tool | Description |
 |------|-------------|
