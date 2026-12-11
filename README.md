@@ -3,6 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/postking-mcp)](https://www.npmjs.com/package/postking-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
+[![PostKing MCP server](https://glama.ai/mcp/servers/bitsandtea/postking-mcp/badges/score.svg)](https://glama.ai/mcp/servers/bitsandtea/postking-mcp)
 
 The official [Model Context Protocol](https://modelcontextprotocol.io) server for [PostKing](https://postking.app) — an AI-powered content platform for social media scheduling, blog publishing, and brand management.
 
@@ -18,6 +19,7 @@ The server exposes **343 tools across 42 modules** — full parity with the `pos
 - **No account yet?** [Create one](https://try.postking.app/auth/register?utm_source=github-postking-mcp&utm_medium=readme) — or just connect: the approval screen lets you sign up on the spot and brings you straight back.
 - **Setup guide for Claude, ChatGPT and Cursor:** [postking.app/mcp](https://postking.app/mcp?utm_source=github-postking-mcp&utm_medium=readme)
 - **What PostKing does:** [postking.app](https://postking.app/?utm_source=github-postking-mcp&utm_medium=readme)
+- **Try it on Glama:** the [PostKing MCP listing on Glama](https://glama.ai/mcp/servers/bitsandtea/postking-mcp) lets you browse every tool, check the server's quality score, and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
 
 ---
 
