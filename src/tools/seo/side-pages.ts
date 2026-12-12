@@ -26,6 +26,7 @@ export function registerSeoSidePageTools(server: McpServer) {
       "  • freeform: pass `key` + `prompt` (+ optional `keywords`, `selectedSections`, `voiceProfileId`, `sidePageType`). Freeform now writes real section-level content (hero/features/showcase/faq/cta), not just metadata.",
       "  • brief: pass `key` + `brief` (structured outline) + optional `briefId` and `roadmapItemId`.",
       "  • spotlight (feature/service page): pass `key` + `prompt` + `sidePageType: \"spotlight\"` (+ optional `name`, `keywords`). Fixed schema — hero, a 3-6 step feature tour, 3-6 benefits, a stat/quote proof band and a CTA footer — with no testimonial carousel, pricing or showcase. Use it whenever the page is about ONE feature or service; `brief` and `selectedSections` are ignored for this type.",
+      "  • use case / how-to: pass `key` + `prompt` + `sidePageType: \"custom\"` + `recipe: \"use_case\"` or `\"how_to\"`. A recipe pins the block page to a fixed order (use case: problem, outcomes, proof only if real, FAQ, CTA; how-to: what you'll need, steps, safety note if the topic is risky, tips, FAQ, CTA). Feature/service pages stay `spotlight`.",
       "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent; on raw parents use `sidePageType: \"custom\"` or `\"spotlight\"` for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
       `Typically takes ${etaFor("landing_page_side_pages_generate")}.`,
       "Async — returns `{ success, operationId, operationRowId, pollUrl, sidePageId }`. Poll `get_job` with the returned `operationId` until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error); the generated page's sections will be populated once complete. Comparison-type briefs run synchronously and return `sidePageId` directly.",
@@ -61,7 +62,19 @@ export function registerSeoSidePageTools(server: McpServer) {
             "'custom' = the block-model page type (an ordered blocks[] array — see list_block_types/add_block/edit_block/delete_block/reorder_blocks) when the page needs a shape the fixed section list can't express. " +
             "'spotlight' = the FEATURE / SERVICE SPOTLIGHT page — a fixed-schema single-topic page: hero (kicker/h1/sub/CTA + optional hero image), a 3-6 step click-through feature tour, 3-6 benefits, a stat + customer-quote proof band, and a CTA footer. " +
             "Pick 'spotlight' when the page explains ONE feature or service: it has no testimonial carousel, pricing table or showcase section, so it stays feature-focused instead of pulling in the full marketing template. " +
-            "Spotlight is freeform-only (`key` + `prompt` required; `name` sets the display title, `keywords` are honoured) and IGNORES `selectedSections`/`brief` — its section set is fixed. Edit it afterwards with set_side_page_section (one flat document, see that tool)."
+            "Spotlight is freeform-only (`key` + `prompt` required; `name` sets the display title, `keywords` are honoured) and IGNORES `selectedSections`/`brief` — its section set is fixed. Edit it afterwards with set_side_page_section (one flat document, see that tool). " +
+            "Spotlight also supports optional `keyFacts` (2-4 label/value pairs in the hero) and `faqItems` (3-8 Q&A), included when the brand context supports them. " +
+            "WHICH TYPE FOR WHICH PAGE: a feature / service / offering = 'spotlight'; a use case (one situation for one kind of customer) = 'custom' with recipe 'use_case'; a how-to guide = 'custom' with recipe 'how_to'. " +
+            "Note: a how-to that targets a search query is usually better written as a blog article (seo_write_article / generate_blog_post); use a how_to side page when the guide is product-led and belongs in the site nav."
+        ),
+      recipe: z
+        .enum(["use_case", "how_to"])
+        .optional()
+        .describe(
+          "Only with sidePageType:'custom' (rejected with 400 otherwise). Constrains the block page to a fixed shape and stores it so later edits keep it. " +
+            "'use_case' = hero, problem, outcomes for this customer, optional proof (stats / case studies / quotes, only when real ones exist in brand truths), optional how-it-works and logos, FAQ, CTA. " +
+            "'how_to' = hero ('How to ...' with time and difficulty), optional 'what you'll need' checklist, steps (max 8), safety note only when the topic carries real risk, tips checklist, FAQ, CTA. " +
+            "Omit for a freeform custom page. Works for any industry; copy follows the brand's own vocabulary."
         ),
       name: z
         .string()
@@ -87,13 +100,14 @@ export function registerSeoSidePageTools(server: McpServer) {
         "Applies to every generation mode (freeform, brief, spotlight, custom)."
       ),
     },
-    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, name, voiceProfileId, autoAssignAssets, clusterId, briefId, roadmapItemId, language }) => {
+    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, recipe, name, voiceProfileId, autoAssignAssets, clusterId, briefId, roadmapItemId, language }) => {
       const body: Record<string, unknown> = { key };
       if (prompt !== undefined) body.prompt = prompt;
       if (brief !== undefined) body.brief = brief;
       if (keywords !== undefined) body.keywords = keywords;
       if (selectedSections !== undefined) body.selectedSections = selectedSections;
       if (sidePageType !== undefined) body.sidePageType = sidePageType;
+      if (recipe !== undefined) body.recipe = recipe;
       if (name !== undefined) body.name = name;
       if (voiceProfileId !== undefined) body.voiceProfileId = voiceProfileId;
       if (autoAssignAssets !== undefined) body.autoAssignAssets = autoAssignAssets;
