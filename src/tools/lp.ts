@@ -429,16 +429,17 @@ export function registerLpTools(server: McpServer) {
     {
       topic: z.string().describe("Topic or product this landing page should be about"),
       slug: z.string().optional().describe("URL slug (auto-derived from topic if omitted)"),
+      instructions: z.string().optional().describe("Detailed generation brief (audience, sections, tone, offers). Defaults to `topic` when omitted."),
       voiceProfileId: z.string().optional().describe("Voice profile ID for writing style"),
       language: languageParam("Also drives the slug/URL wording for the generated page."),
       brandId: brandOpt,
     },
-    async ({ topic, slug, voiceProfileId, language, brandId }) => {
+    async ({ topic, slug, instructions, voiceProfileId, language, brandId }) => {
       const id = requireBrandId(brandId);
       const pageSlug = slug ?? topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
       await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/landing-pages`, { slug: pageSlug, brandId: id, name: topic });
       const genData = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${pageSlug}/generate`, {
-        instructions: topic,
+        instructions: instructions ?? topic,
         voiceProfileId,
         // Left off the body entirely when unset so the brand default applies.
         language,
@@ -1387,9 +1388,8 @@ export function registerLpTools(server: McpServer) {
       "Two body modes:",
       "  • freeform: pass `key` + `prompt` (+ optional `keywords`, `selectedSections`, `voiceProfileId`, `sidePageType`). Freeform now writes real section-level content (hero/features/showcase/faq/cta), not just metadata.",
       "  • brief: pass `key` + `brief` (structured outline) + optional `briefId` and `roadmapItemId`.",
-      "  • spotlight (feature/service page): pass `key` + `prompt` + `sidePageType: \"spotlight\"` (+ optional `name`, `keywords`). Fixed schema — hero, a 3-6 step feature tour, 3-6 benefits, a stat/quote proof band and a CTA footer — with no testimonial carousel, pricing or showcase. Use it whenever the page is about ONE feature or service; `brief` and `selectedSections` are ignored for this type.",
-      "  • use case / how-to: pass `key` + `prompt` + `sidePageType: \"custom\"` + `recipe: \"use_case\"` or `\"how_to\"`. A recipe pins the block page to a fixed order (use case: problem, outcomes, proof only if real, FAQ, CTA; how-to: what you'll need, steps, safety note if the topic is risky, tips, FAQ, CTA). Feature/service pages stay `spotlight`.",
-      "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent (run convert_landing_page_to_sections first); on raw parents use `sidePageType: \"custom\"` or `\"spotlight\"` for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
+      "  • feature / how-to / use-case page: pass `key` + `prompt` + `pageType: \"feature\" | \"how_to\" | \"use_case\"` (+ optional `name`, `keywords`); sidePageType can be omitted (pageType implies `spotlight`). feature = ONE feature or service, story rows with screenshots/video, FAQ. how_to = teaches the reader to do one task step by step (1.8-3k words, 4-8 steps, the manual route first, then the brand as the faster way). use_case = ONE audience and their jobs (jobs with rows; proof only when real). `brief` and `selectedSections` are ignored for these. Media slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media) take an image or video asset — see assign_asset_to_slot. `sidePageType: \"spotlight\"` alone still works (feature layout). `sidePageType: \"custom\"` + `recipe` is a DEPRECATED alias — use pageType.",
+      "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent (run convert_landing_page_to_sections first); on raw parents use `pageType` (or `sidePageType: \"custom\"`) for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
       "Poll `get_job` with the returned `operationId` until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error); the generated page's sections will be populated once complete. The completed job's result includes previewUrl (browser-openable draft-preview link, always present) and liveUrl (browser-openable public link, present only when a custom domain is connected).",
     ].join(" "),
     {
@@ -1412,6 +1412,16 @@ export function registerLpTools(server: McpServer) {
         .describe(
           "Freeform-mode: restrict generation to these sections. Pass either an array of ids (e.g. [\"hero\", \"features\"]) or a map of id -> boolean (e.g. { hero: true, faq: false }). Valid ids: hero, showcase, features, cta, faq, pricing, howItWorks. Omit (or pass an empty array/map) to generate all default sections."
         ),
+      pageType: z
+        .enum(["feature", "how_to", "use_case"])
+        .optional()
+        .describe(
+          "PREFERRED way to pick a feature / how-to / use-case page; implies sidePageType:'spotlight' (omit sidePageType). " +
+            "'feature' = ONE feature or service: hero, story rows (each a job the feature does, with a screenshot or short video), extras, facts, FAQ. " +
+            "'how_to' = teaches the reader to do ONE task step by step (about 1.8-3k words, 4-8 steps): the manual route first, then the brand as the faster way. " +
+            "'use_case' = ONE audience and their jobs: a problem statement, 2-4 jobs each with rows, proof only when real ones exist in brand truths. " +
+            "Each page is a single layout document (layout: feature | guide | usecase) edited with set_side_page_section; media slots take images or videos (see assign_asset_to_slot)."
+        ),
       sidePageType: z
         .enum(["landing", "text", "comparison", "custom", "spotlight"])
         .optional()
@@ -1424,14 +1434,14 @@ export function registerLpTools(server: McpServer) {
             "Pick 'spotlight' when the page explains ONE feature or service: it has no testimonial carousel, pricing table or showcase section, so it stays feature-focused instead of pulling in the full marketing template. " +
             "Spotlight is freeform-only (`key` + `prompt` required; `name` sets the display title, `keywords` are honoured) and IGNORES `selectedSections`/`brief` — its section set is fixed. Edit it afterwards with set_side_page_section (one flat document, see that tool). " +
             "Spotlight also supports optional `keyFacts` (2-4 label/value pairs in the hero) and `faqItems` (3-8 Q&A), included when the brand context supports them. " +
-            "WHICH TYPE FOR WHICH PAGE: a feature / service / offering = 'spotlight'; a use case (one situation for one kind of customer) = 'custom' with recipe 'use_case'; a how-to guide = 'custom' with recipe 'how_to'. " +
+            "WHICH TYPE FOR WHICH PAGE: prefer `pageType` (feature | how_to | use_case) over sidePageType for those three. " +
             "Note: a how-to that targets a search query is usually better written as a blog article (seo_write_article / generate_blog_post); use a how_to side page when the guide is product-led and belongs in the site nav."
         ),
       recipe: z
         .enum(["use_case", "how_to"])
         .optional()
         .describe(
-          "Only with sidePageType:'custom' (rejected with 400 otherwise). Constrains the block page to a fixed shape and stores it so later edits keep it. " +
+          "DEPRECATED — use pageType. Only with sidePageType:'custom' (rejected with 400 otherwise); routes to the guide/usecase layouts. Constrains the block page to a fixed shape and stores it so later edits keep it. " +
             "'use_case' = hero, problem, outcomes for this customer, optional proof (stats / case studies / quotes, only when real ones exist in brand truths), optional how-it-works and logos, FAQ, CTA. " +
             "'how_to' = hero ('How to ...' with time and difficulty), optional 'what you'll need' checklist, steps (max 8), safety note only when the topic carries real risk, tips checklist, FAQ, CTA. " +
             "Omit for a freeform custom page. Works for any industry; copy follows the brand's own vocabulary."
@@ -1456,13 +1466,14 @@ export function registerLpTools(server: McpServer) {
         "Applies to every generation mode (freeform, brief, spotlight, custom)."
       ),
     },
-    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, recipe, name, voiceProfileId, autoAssignAssets, briefId, roadmapItemId, language }) => {
+    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, voiceProfileId, autoAssignAssets, briefId, roadmapItemId, language }) => {
       const body: Record<string, unknown> = { key };
       if (prompt !== undefined) body.prompt = prompt;
       if (brief !== undefined) body.brief = brief;
       if (keywords !== undefined) body.keywords = keywords;
       if (selectedSections !== undefined) body.selectedSections = selectedSections;
       if (sidePageType !== undefined) body.sidePageType = sidePageType;
+      if (pageType !== undefined) body.pageType = pageType;
       if (recipe !== undefined) body.recipe = recipe;
       if (name !== undefined) body.name = name;
       if (voiceProfileId !== undefined) body.voiceProfileId = voiceProfileId;
@@ -1749,7 +1760,8 @@ export function registerLpTools(server: McpServer) {
       "comparison sections (matrix, verdict, scorecard, decisionTree, priceCalculator, competitorClaims, ...) use their comparison-schema shape. " +
       "Use view_side_page(detail:'full') first to see the current section shape, then send the same shape back with your edits. " +
       "Pass EITHER `fields` (a partial section object merged onto the current section) OR `field` (a dot-path) + `value` for a single nested change, OR `instructions` alone for a natural-language edit (the server runs an AI pass scoped to this section). " +
-      "type:\"spotlight\" pages (feature/service spotlight): like text, ONE flat fixed-schema document — no per-section nesting. `sectionId` is accepted for symmetry (e.g. \"hero\"/\"steps\"/\"benefits\") but every edit applies to the whole document. Top-level keys: kicker, h1, sub, ctaPrimary, ctaSecondary?, ctaPrimaryHref?, ctaSecondaryHref?, heroImg?, mechKicker, mechTitle, steps[3-6] ({ id, title, body, img? }), benKicker, benTitle, benefits[3-6] ({ title, body }), statValue, statLabel, quote, quoteAuthor, quoteRole, ctaFootTitle, ctaFootBody. The root schema is strict — an unknown key is a 400, not a silent drop. Images are slot references ({ slotKey: \"spotlight.hero\" } / { slotKey: \"spotlight.step.{stepId}.img\" }), never URLs; attach the actual asset with assign_asset_to_slot. Each step carries a stable id (\"stp_\" + 8 hex chars): when you rewrite steps[], copy every surviving step's `id` and `img` across UNCHANGED — including when reordering, the image follows the id — and omit both on a step you are adding. " +
+      "type:\"spotlight\" pages that carry a `layout` (feature | guide | usecase) take the WHOLE layout document (send the full document or fields merged onto it; unknown keys are a 400). Top-level keys — common to all: layout, kicker, h1, sub, ctaPrimary, ctaPrimaryHref?, ctaSecondary?, ctaSecondaryHref?, heroMedia? ({ slotKey }), faqTitle?, faqItems?, relatedTitle?, ctaFootTitle, ctaFootBody. feature adds: trustLine?, problem{title,body}, rows[2-6] ({ id, kicker, title, body, bullets?, media? }), extrasTitle?, extras?, factsTitle?, facts?, proof?. guide adds: timeLabel?, difficulty?, labels?, productCard{title,body,cta}, summaryTitle?, summary[2-5], explainer{title,paragraphs}, needsTitle?, needs?, steps[3-10] ({ id, title, body, list?, table?, callout?, media? }), mistakesTitle?, mistakes?. usecase adds: problem{title,body}, beforeLabel?, jobs[2-4] ({ id, title, rows, ... }), proof?, includedTitle?, included?. Every `id` and every media `slotKey` (e.g. feature.row.stp_ab12cd34.media) must be copied VERBATIM from view_side_page — a slotKey embeds its item's id; omit id and media on an item you add, never invent them. Attach actual assets (image or video) with assign_asset_to_slot. " +
+      "Legacy flat spotlight pages (no `layout`): like text, ONE flat fixed-schema document — no per-section nesting. `sectionId` is accepted for symmetry (e.g. \"hero\"/\"steps\"/\"benefits\") but every edit applies to the whole document. Top-level keys: kicker, h1, sub, ctaPrimary, ctaSecondary?, ctaPrimaryHref?, ctaSecondaryHref?, heroImg?, mechKicker, mechTitle, steps[3-6] ({ id, title, body, img? }), benKicker, benTitle, benefits[3-6] ({ title, body }), statValue, statLabel, quote, quoteAuthor, quoteRole, ctaFootTitle, ctaFootBody. The root schema is strict — an unknown key is a 400, not a silent drop. Images are slot references ({ slotKey: \"spotlight.hero\" } / { slotKey: \"spotlight.step.{stepId}.img\" }), never URLs; attach the actual asset with assign_asset_to_slot. Each step carries a stable id (\"stp_\" + 8 hex chars): when you rewrite steps[], copy every surviving step's `id` and `img` across UNCHANGED — including when reordering, the image follows the id — and omit both on a step you are adding. " +
       "type:\"text\" pages: there is no per-section nesting — the whole page is one flat {title, htmlContent} document. `sectionId` is accepted for symmetry (e.g. \"content\"/\"htmlContent\"/\"title\") but every edit applies to the whole document: pass fields:{title,htmlContent}, field:\"title\"|\"htmlContent\"+value, or instructions alone for an AI rewrite of the whole page. edit_side_page's title/htmlContent params are a simpler direct-write shortcut for the same document. " +
       "sectionId=\"footer\" is also a top-level root that works on EVERY side-page type (it writes SidePage.config.footer, not overrides): fields:{linkScope?:\"all\"|\"related\", mode?:\"inherit\"|\"replace\"|\"extend\", sections?:[{title, source?:\"auto\"|\"custom\", autoType?:\"side_pages\"|\"comparison_pages\"|\"blogs\"|\"tools\", links:[{title,href}]}]}. linkScope: \"all\" = the same LP-wide auto footer lists as every other page (default), \"related\" = auto side_pages/comparison_pages/blogs columns list only pages and articles connected to THIS page (same cluster + internal links, max 6 each; falls back to the LP-wide lists if nothing is connected yet); omit to inherit the landing page default (set with set_landing_page_section section='footer', field='linkScope'). mode/sections: \"replace\" swaps the parent footer's link columns with `sections`, \"extend\" appends them, \"inherit\"/no sections keeps the parent columns (sections without a mode = replace). All other footer parts (brand, legal, socials) are always inherited. A key set to null is removed; fields:{linkScope:null,mode:null,sections:null} resets to fully inherited. Precedence: config.footer wins over a landing page's overrides.footer, which wins over the parent footer. On landing-type pages, footer writes touching other keys (brand, legal, ...) still go to overrides.footer. instructions alone is rejected for this root. The export/serve payload keeps content.footer and echoes the effective content.footer.linkScope. " +
       "sectionId=\"siteMetadata\" is also accepted as a top-level root, exactly like set_landing_page_section's slotMap/config/navigation/siteMetadata roots — it's SidePage.siteMetadata (SEO metadata), its own field independent of overrides, and works identically on EVERY side-page type (landing/comparison/text/spotlight/custom). Writable keys: title, description, keywords, favicon, canonicalUrl, schemaTypes[], openGraph.{title,description,siteName,image}, twitter.{title,description,card,image}. Use fields for a partial shallow merge (e.g. fields:{description:\"...\"}) or field:\"openGraph.description\"+value for one nested key. instructions ALONE is NOT supported for this root — there is no AI edit pass for siteMetadata, and the call is rejected rather than silently no-op'ing. Read the current values first with view_side_page(detail:'full'). " +
@@ -2006,7 +2018,7 @@ export function registerLpTools(server: McpServer) {
   // ── List asset slots ──────────────────────────────────────────────────────
   server.tool(
     "list_asset_slots",
-    "List the asset slots (image/video placeholders) for a landing page or side page, with each slot's current asset assignment. Use this to discover valid slotKeys before calling assign_asset_to_slot. Pass sidePageSlug to inspect a side page's slots.",
+    "List the asset slots (image/video placeholders) for a landing page or side page, with each slot's current asset assignment. Use this to discover valid slotKeys before calling assign_asset_to_slot. Spotlight pages (feature/how-to/use-case, layout feature|guide|usecase) expose dynamic media slots: feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media — each takes an IMAGE or VIDEO asset. Pass sidePageSlug to inspect a side page's slots.",
     {
       slug: z.string().describe("Landing page slug"),
       sidePageSlug: z.string().optional().describe("Side page slug — inspect this side page's slots instead of the main LP's"),
@@ -2027,7 +2039,7 @@ export function registerLpTools(server: McpServer) {
   // ── Assign asset to slot ──────────────────────────────────────────────────
   server.tool(
     "assign_asset_to_slot",
-    "Assign, reassign, or clear the asset in a landing-page or side-page slot. slotKey is a dotted key like 'hero.backgroundVideo' or 'cta.image' (discover valid keys with list_asset_slots). For array slots pass assetIds; for single slots pass assetId. The asset must already be in the brand's library (see list_assets / upload_asset / import_asset_from_url) and match the slot's media type. Pass sidePageSlug to target a side page. Set clear:true (or assetId:null) to empty the slot. Synchronous — the change applies immediately, no polling. Main-LP changes create a new draft version.",
+    "Assign, reassign, or clear the asset in a landing-page or side-page slot. slotKey is a dotted key like 'hero.backgroundVideo' or 'cta.image' (discover valid keys with list_asset_slots). For array slots pass assetIds; for single slots pass assetId. The asset must already be in the brand's library (see list_assets / upload_asset / import_asset_from_url) and match the slot's media type. Spotlight layout slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media; the stp_id is copied from the page's rows/steps) accept an IMAGE or a VIDEO asset: videos up to 60s autoplay muted on the page, longer ones show controls. Pass sidePageSlug to target a side page. Set clear:true (or assetId:null) to empty the slot. Synchronous — the change applies immediately, no polling. Main-LP changes create a new draft version.",
     {
       slug: z.string().describe("Landing page slug"),
       slotKey: z.string().describe("Dotted slot key, e.g. 'hero.backgroundVideo' or 'cta.image' (from list_asset_slots)"),

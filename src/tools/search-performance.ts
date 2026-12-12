@@ -89,15 +89,22 @@ export function registerSearchPerformanceTools(server: McpServer) {
         .default(25)
         .describe("Max rows per list-shaped section (default 25, max 200)."),
       granularity: z.enum(["day", "week", "month"]).optional().default("week").describe("Bucket size for the timeseries section (default week)."),
+      host: z
+        .string()
+        .optional()
+        .describe(
+          "Hostname filter for the GA4 readout (analytics + funnel). 'marketing' (default) = the brand's own site hosts only, app/preview/internal traffic excluded; 'all' = every host; or one hostname such as 'example.com'. Falls back to unfiltered numbers (analytics.hosts.available=false) until host-aware data has synced."
+        ),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
-    async ({ days, provider, origin, sections, limit, granularity, detail, brandId }) => {
+    async ({ days, provider, origin, sections, limit, granularity, host, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       qs.set("days", String(days));
       if (provider) qs.set("provider", provider);
       if (origin) qs.set("origin", origin);
+      if (host) qs.set("host", host);
       const suffix = `?${qs.toString()}`;
       const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance${suffix}`);
       const result = shapeSearchPerformance(data, { days, provider, sections, limit, granularity, detail });

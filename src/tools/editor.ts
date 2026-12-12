@@ -47,11 +47,12 @@ export function registerEditorTools(server: McpServer) {
         .string()
         .optional()
         .describe("Optional voice to rewrite in (see list_voices). Must be the brand's own voice or a public one; costs extra credits."),
+      bert: z.number().int().min(0).max(1).optional().describe("1 = also run the word-swap pass (no extra charge)."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
-    async ({ text, platform, language, voiceProfileId, brandId }) => {
+    async ({ text, platform, language, voiceProfileId, bert, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language, voiceProfileId });
+      const data = await api.post(`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language, voiceProfileId, bert });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };

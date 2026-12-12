@@ -133,16 +133,20 @@ export function registerRedditTools(server: McpServer) {
       title: z.string().optional().describe("Content title (required when not passing postId)"),
       content: z.string().optional().describe("Content body (optional; used with title when not passing postId)"),
       founderContext: z.string().max(2000).optional().describe("Real first-person facts (founder story, numbers). Only pass what the user supplied; never invent."),
+      allowLinks: z.boolean().optional().describe("true = only suggest subreddits whose rules permit links. Default false (no filtering)."),
+      allowMentions: z.boolean().optional().describe("true = only suggest subreddits that permit at least a brand mention. Default false (no filtering)."),
       detail: detailParam("medium"),
       brandId: brandOpt,
     },
-    async ({ postId, title, content, founderContext, detail, brandId }) => {
+    async ({ postId, title, content, founderContext, allowLinks, allowMentions, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = {};
       if (postId !== undefined) body.postId = postId;
       if (title !== undefined) body.title = title;
       if (content !== undefined) body.content = content;
       if (founderContext !== undefined) body.founderContext = founderContext;
+      if (allowLinks !== undefined) body.allowLinks = allowLinks;
+      if (allowMentions !== undefined) body.allowMentions = allowMentions;
       const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/suggest`, body);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const items = Array.isArray(raw.suggestions)
@@ -189,9 +193,11 @@ export function registerRedditTools(server: McpServer) {
       length: z.enum(["short", "medium", "long"]).optional().describe("Target post length"),
       variations: z.number().int().min(1).max(3).optional().describe("Number of variations to generate (default 1, max 3)"),
       founderContext: z.string().max(4000).optional().describe("Real first-person facts to draw on (founder story, numbers, a case study). Without it the post is written as an observation, how-to or question, never a first-person story."),
+      allowLinks: z.boolean().optional().describe("Set false to keep links out of the drafts (applied on top of each subreddit's own rules). Default true."),
+      allowMentions: z.boolean().optional().describe("Set false to keep brand mentions out of the drafts (applied on top of each subreddit's own rules). Default true."),
       brandId: brandOpt,
     },
-    async ({ subreddit, subreddits, voiceId, sourcePostId, sourceContent, sourceTitle, angle, length, variations, founderContext, brandId }) => {
+    async ({ subreddit, subreddits, voiceId, sourcePostId, sourceContent, sourceTitle, angle, length, variations, founderContext, allowLinks, allowMentions, brandId }) => {
       const id = requireBrandId(brandId);
       if (subreddit === undefined && subreddits === undefined) {
         throw new Error("Provide either `subreddit` (single) or `subreddits` (fan-out to one draft per subreddit).");
@@ -207,6 +213,8 @@ export function registerRedditTools(server: McpServer) {
       if (length !== undefined) body.length = length;
       if (variations !== undefined) body.variations = variations;
       if (founderContext !== undefined) body.founderContext = founderContext;
+      if (allowLinks !== undefined) body.allowLinks = allowLinks;
+      if (allowMentions !== undefined) body.allowMentions = allowMentions;
 
       // The rewrite route creates a Post (not an Operation) and returns { jobId }.
       // It also returns `subredditNotice` (only when the target subreddit
