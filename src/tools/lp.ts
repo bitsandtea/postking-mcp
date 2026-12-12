@@ -1389,6 +1389,7 @@ export function registerLpTools(server: McpServer) {
       "  • freeform: pass `key` + `prompt` (+ optional `keywords`, `selectedSections`, `voiceProfileId`, `sidePageType`). Freeform now writes real section-level content (hero/features/showcase/faq/cta), not just metadata.",
       "  • brief: pass `key` + `brief` (structured outline) + optional `briefId` and `roadmapItemId`.",
       "  • feature / how-to / use-case page: pass `key` + `prompt` + `pageType: \"feature\" | \"how_to\" | \"use_case\"` (+ optional `name`, `keywords`); sidePageType can be omitted (pageType implies `spotlight`). feature = ONE feature or service, story rows with screenshots/video, FAQ. how_to = teaches the reader to do one task step by step (1.8-3k words, 4-8 steps, the manual route first, then the brand as the faster way). use_case = ONE audience and their jobs (jobs with rows; proof only when real). `brief` and `selectedSections` are ignored for these. Media slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media) take an image or video asset — see assign_asset_to_slot. `sidePageType: \"spotlight\"` alone still works (feature layout). `sidePageType: \"custom\"` + `recipe` is a DEPRECATED alias — use pageType.",
+      "DEEP MODE (feature / how_to / use_case only): add `depth: \"deep\"` for a researched page — PostKing picks the search keyword (or uses `keyword`), adds it to an SEO cluster (`clusterId`, else a new one), builds a brief from live Google results, sources and brand truths, checks for duplicate pages, then writes item by item to word targets with a linked source on every outside stat, verifies and repairs once. About 4-7 minutes; costs article credits (402 up front when short). Poll get_job: the result carries briefId, written, sidePageId, sidePageSlug, wordCount, verification, assignedSlots/unmatchedSlots. `written: false` + `cannibalizationGuard` = a page on that topic already exists (pass forceCannibalization: true to write anyway). `review: true` stops at the brief (status pending_review, no charge): seo_get_brief → seo_edit_brief → seo_approve_briefs writes the page. Use the default `depth: \"standard\"` for a quick page in about a minute.",
       "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent (run convert_landing_page_to_sections first); on raw parents use `pageType` (or `sidePageType: \"custom\"`) for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
       "Poll `get_job` with the returned `operationId` until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error); the generated page's sections will be populated once complete. The completed job's result includes previewUrl (browser-openable draft-preview link, always present) and liveUrl (browser-openable public link, present only when a custom domain is connected).",
     ].join(" "),
@@ -1452,11 +1453,35 @@ export function registerLpTools(server: McpServer) {
         .describe(
           "Display title for the new side page (used in footer/nav links and breadcrumbs). Honoured by sidePageType:'spotlight'; other types derive the name from the generated content."
         ),
+      depth: z
+        .enum(["standard", "deep"])
+        .optional()
+        .describe(
+          "Only with pageType. 'standard' (default) = quick one-pass page (~1 min, side-page price). 'deep' = researched SEO page: keyword, cluster, brief with live search results + sources + brand truths, duplicate check, item-by-item write to word targets with linked sources, verify + repair. ~4-7 min, article credits. Requires pageType and `prompt` or `keyword`."
+        ),
+      keyword: z
+        .string()
+        .optional()
+        .describe("Deep only: the search query the page should rank for (e.g. 'how to schedule linkedin posts'). Omitted = first of `keywords`, else derived from `prompt`."),
+      review: z
+        .boolean()
+        .optional()
+        .describe(
+          "Deep only. false (default) = approve the brief and write the page in one job. true = stop when the brief is ready (no charge): read it with seo_get_brief, adjust with seo_edit_brief, then seo_approve_briefs writes the page."
+        ),
+      forceCannibalization: z
+        .boolean()
+        .optional()
+        .describe("Deep only: write even when the duplicate check finds a blog article or side page on the same topic. Default false (job completes with written: false and the matches)."),
+      clusterId: z
+        .string()
+        .optional()
+        .describe("SEO keyword cluster to link the page to. Deep mode adds the page's brief to this cluster; omitted = a new single-page cluster."),
       voiceProfileId: z.string().optional().describe("Voice profile to write in"),
       autoAssignAssets: z
         .boolean()
         .optional()
-        .describe("Auto-assign brand assets to image slots after generation"),
+        .describe("Fill empty image/video slots from the brand's existing asset library after generation. Deep pages match each slot's planned shot against asset names/descriptions/tags and never overwrite a filled slot."),
       briefId: z
         .string()
         .optional()
@@ -1466,8 +1491,13 @@ export function registerLpTools(server: McpServer) {
         "Applies to every generation mode (freeform, brief, spotlight, custom)."
       ),
     },
-    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, voiceProfileId, autoAssignAssets, briefId, roadmapItemId, language }) => {
+    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, depth, keyword, review, forceCannibalization, clusterId, voiceProfileId, autoAssignAssets, briefId, roadmapItemId, language }) => {
       const body: Record<string, unknown> = { key };
+      if (depth !== undefined) body.depth = depth;
+      if (keyword !== undefined) body.keyword = keyword;
+      if (review !== undefined) body.review = review;
+      if (forceCannibalization !== undefined) body.forceCannibalization = forceCannibalization;
+      if (clusterId !== undefined) body.clusterId = clusterId;
       if (prompt !== undefined) body.prompt = prompt;
       if (brief !== undefined) body.brief = brief;
       if (keywords !== undefined) body.keywords = keywords;

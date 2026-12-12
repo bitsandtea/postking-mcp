@@ -43,3 +43,39 @@ describe("getBriefProj on the wrapped API response", () => {
     expect(out.truthConflicts).toEqual([{ truthIds: ["t1", "t2"], note: "n" }]);
   });
 });
+
+import { sidePageBriefSummary } from "../src/tools/seo/briefs.js";
+
+describe("side_page brief summary (183)", () => {
+  it("summarises a deep side_page brief", () => {
+    expect(
+      sidePageBriefSummary({
+        briefType: "side_page",
+        pageType: "how_to",
+        keyword: "how to x",
+        title: { h1: "How to X", seoTitle: "How to X" },
+        targetKey: "how-to-x",
+        targeting: { wordCountRange: [1800, 3000] },
+        outline: { layout: "guide", steps: [{}, {}, {}, {}, {}] },
+      })
+    ).toBe("how_to side page: How to X (5 items, 1800-3000 words) → /how-to-x");
+  });
+
+  it("counts usecase job rows", () => {
+    expect(
+      sidePageBriefSummary({ briefType: "side_page", pageType: "use_case", keyword: "k", outline: { jobs: [{ rows: [1, 2] }, { rows: [1, 2, 3] }] } })
+    ).toBe("use_case side page: k (5 items)");
+  });
+
+  it("ignores other brief shapes", () => {
+    expect(sidePageBriefSummary({ title: "Blog" })).toBeNull();
+    expect(sidePageBriefSummary(null)).toBeNull();
+  });
+
+  it("getBriefProj medium uses it", () => {
+    const out = getBriefProj.medium({
+      brief: { id: "b", type: "side_page", status: "pending_review", briefData: { briefType: "side_page", pageType: "feature", keyword: "k", outline: { rows: [1, 2, 3, 4] } } },
+    }) as Record<string, unknown>;
+    expect(out.briefSummary).toBe("feature side page: k (4 items)");
+  });
+});

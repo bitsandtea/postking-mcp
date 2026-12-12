@@ -262,14 +262,32 @@ export function registerSeoRoadmapTools(server: McpServer) {
       "Returns {briefId, operationId, outcome: \"started\" | \"exists\"}. When started, poll get_job(operationId) until completed, then read it with seo_get_brief and (optionally) refine it with seo_edit_brief.",
       "Nothing is written or rewritten until the brief is approved with seo_approve_briefs. Approving a refresh brief overwrites the existing article in place - confirm with the user first.",
       "Find items with seo_list_roadmap (brief.status \"none\" = no brief yet).",
+      "Pass `type: \"side_page\"` + `pageType` (feature | how_to | use_case) to plan a researched side page for the item instead of an article (optional `key` = page URL path); approving that brief writes the side page on the brand's landing page (article credits).",
     ].join(" "),
     {
       itemId: z.string().describe("Roadmap item ID from seo_list_roadmap"),
+      type: z
+        .enum(["side_page"])
+        .optional()
+        .describe("Optional. \"side_page\" = build a feature / how-to / use-case side page brief for this item (requires pageType). Omit for the item's own brief type."),
+      pageType: z
+        .enum(["feature", "how_to", "use_case"])
+        .optional()
+        .describe("With type \"side_page\" (required there): feature = one feature or service; how_to = step-by-step guide; use_case = one kind of customer and their jobs."),
+      key: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("With type \"side_page\": the page URL path, e.g. \"features/scheduler\". Omitted = derived from the item keyword."),
       brandId: brandOpt,
     },
-    async ({ itemId, brandId }) => {
+    async ({ itemId, type, pageType, key, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}/brief`, {});
+      const body: Record<string, unknown> = {};
+      if (type !== undefined) body.type = type;
+      if (pageType !== undefined) body.pageType = pageType;
+      if (key !== undefined) body.key = key;
+      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}/brief`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

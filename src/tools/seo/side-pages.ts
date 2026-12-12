@@ -26,6 +26,7 @@ export function registerSeoSidePageTools(server: McpServer) {
       "  • freeform: pass `key` + `prompt` (+ optional `keywords`, `selectedSections`, `voiceProfileId`, `sidePageType`). Freeform now writes real section-level content (hero/features/showcase/faq/cta), not just metadata.",
       "  • brief: pass `key` + `brief` (structured outline) + optional `briefId` and `roadmapItemId`.",
       "  • feature / how-to / use-case page: pass `key` + `prompt` + `pageType: \"feature\" | \"how_to\" | \"use_case\"` (+ optional `name`, `keywords`); sidePageType can be omitted (pageType implies `spotlight`). feature = ONE feature or service, story rows with screenshots/video, FAQ. how_to = teaches the reader to do one task step by step (1.8-3k words, 4-8 steps, the manual route first, then the brand as the faster way). use_case = ONE audience and their jobs (jobs with rows; proof only when real). `brief` and `selectedSections` are ignored for these. Media slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media) take an image or video asset — see assign_asset_to_slot. `sidePageType: \"spotlight\"` alone still works (feature layout). `sidePageType: \"custom\"` + `recipe` is a DEPRECATED alias — use pageType.",
+      "DEEP MODE (feature / how_to / use_case only): add `depth: \"deep\"` for a researched SEO page — keyword (given as `keyword` or derived), brief added to `clusterId` (or a new cluster), live Google results + sources + brand truths, duplicate check, item-by-item write to word targets with a linked source on every outside stat, verify + one repair. About 4-7 minutes; costs article credits (402 up front when short). The completed get_job result carries briefId, written, sidePageId, sidePageSlug, wordCount, verification. `written: false` + `cannibalizationGuard` = a page on the topic already exists (forceCannibalization: true writes anyway). `review: true` stops at the brief: seo_get_brief → seo_edit_brief → seo_approve_briefs writes it.",
       "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent; on raw parents use `pageType` (or `sidePageType: \"custom\"`) for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
       `Typically takes ${etaFor("landing_page_side_pages_generate")}.`,
       "Async — returns `{ success, operationId, operationRowId, pollUrl, sidePageId }`. Poll `get_job` with the returned `operationId` until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error); the generated page's sections will be populated once complete. Comparison-type briefs run synchronously and return `sidePageId` directly.",
@@ -91,15 +92,33 @@ export function registerSeoSidePageTools(server: McpServer) {
         .describe(
           "Display title for the new side page (used in footer/nav links and breadcrumbs). Honoured by sidePageType:'spotlight'; other types derive the name from the generated content."
         ),
+      depth: z
+        .enum(["standard", "deep"])
+        .optional()
+        .describe(
+          "Only with pageType. 'standard' (default) = quick one-pass page (~1 min, side-page price). 'deep' = researched SEO page via cluster → brief → write → verify (~4-7 min, article credits). Requires pageType and `prompt` or `keyword`."
+        ),
+      keyword: z
+        .string()
+        .optional()
+        .describe("Deep only: the search query the page should rank for. Omitted = first of `keywords`, else derived from `prompt`."),
+      review: z
+        .boolean()
+        .optional()
+        .describe("Deep only. true = stop at the brief (no charge) so it can be reviewed with seo_get_brief / seo_edit_brief and approved with seo_approve_briefs. Default false = approve and write in one job."),
+      forceCannibalization: z
+        .boolean()
+        .optional()
+        .describe("Deep only: write even when the duplicate check finds a blog article or side page on the same topic. Default false."),
       voiceProfileId: z.string().optional().describe("Voice profile to write in"),
       autoAssignAssets: z
         .boolean()
         .optional()
-        .describe("Auto-assign brand assets to image slots after generation"),
+        .describe("Fill empty image/video slots from the brand's existing assets after generation (deep pages match each slot's planned shot; never overwrites a filled slot)."),
       clusterId: z
         .string()
         .optional()
-        .describe("SEO KeywordCluster ID to link this side page to (maps to SidePage.sourceClusterId)"),
+        .describe("SEO KeywordCluster ID to link this side page to (maps to SidePage.sourceClusterId). Deep mode adds the page's brief to this cluster; omitted = a new single-page cluster."),
       briefId: z
         .string()
         .optional()
@@ -109,8 +128,12 @@ export function registerSeoSidePageTools(server: McpServer) {
         "Applies to every generation mode (freeform, brief, spotlight, custom)."
       ),
     },
-    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, voiceProfileId, autoAssignAssets, clusterId, briefId, roadmapItemId, language }) => {
+    async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, depth, keyword, review, forceCannibalization, voiceProfileId, autoAssignAssets, clusterId, briefId, roadmapItemId, language }) => {
       const body: Record<string, unknown> = { key };
+      if (depth !== undefined) body.depth = depth;
+      if (keyword !== undefined) body.keyword = keyword;
+      if (review !== undefined) body.review = review;
+      if (forceCannibalization !== undefined) body.forceCannibalization = forceCannibalization;
       if (prompt !== undefined) body.prompt = prompt;
       if (brief !== undefined) body.brief = brief;
       if (keywords !== undefined) body.keywords = keywords;

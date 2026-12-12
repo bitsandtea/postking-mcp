@@ -54,6 +54,32 @@ function briefChanges(briefData: Record<string, unknown> | null): { action: stri
     .map((c) => ({ action: String(c.action ?? ""), text: String(c.text ?? "") }));
 }
 
+/** Outline items a side_page brief plans: guide steps, feature rows, or usecase job rows. */
+function sidePageItemCount(outline: Record<string, unknown> | null): number {
+  if (!outline) return 0;
+  if (Array.isArray(outline.steps)) return outline.steps.length;
+  if (Array.isArray(outline.rows)) return outline.rows.length;
+  if (Array.isArray(outline.jobs)) {
+    return outline.jobs.reduce<number>((n, j) => n + (Array.isArray(asRecord(j)?.rows) ? (asRecord(j)!.rows as unknown[]).length : 0), 0);
+  }
+  return 0;
+}
+
+/**
+ * 183 deep side_page brief: "how_to side page: <h1> (6 items, 1800-3000 words) → /how-to-x".
+ * Exported for tests. Null for any other brief shape.
+ */
+export function sidePageBriefSummary(briefData: Record<string, unknown> | null): string | null {
+  if (briefData?.briefType !== "side_page") return null;
+  const title = asRecord(briefData.title);
+  const h1 = title?.h1 ?? briefData.keyword ?? "untitled";
+  const outline = asRecord(briefData.outline);
+  const range = asRecord(briefData.targeting)?.wordCountRange;
+  const words = Array.isArray(range) && range.length === 2 ? `, ${range[0]}-${range[1]} words` : "";
+  const key = typeof briefData.targetKey === "string" ? ` → /${briefData.targetKey}` : "";
+  return `${String(briefData.pageType ?? "side")} side page: ${String(h1)} (${sidePageItemCount(outline)} items${words})${key}`;
+}
+
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v != null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
@@ -91,6 +117,8 @@ function projectBrief(b: Record<string, unknown>): CompactBrief {
   const kind = briefKind(briefData);
   if (kind === "refresh") {
     briefSummary = `Refresh: ${String(briefData?.pageTitle ?? briefData?.pageUrl ?? "existing page")} (${briefChanges(briefData).length} changes)`;
+  } else if (sidePageBriefSummary(briefData)) {
+    briefSummary = sidePageBriefSummary(briefData);
   } else if (briefData) {
     const bdTitle = briefData.title != null ? String(briefData.title) : null;
     const sections = Array.isArray(briefData.sections)
@@ -171,6 +199,8 @@ export const getBriefProj: Projector<Record<string, unknown>> = {
     const kind = briefKind(briefData);
     if (kind === "refresh") {
       briefSummary = `Refresh: ${String(briefData?.pageTitle ?? briefData?.pageUrl ?? "existing page")} (${briefChanges(briefData).length} changes)`;
+    } else if (sidePageBriefSummary(briefData)) {
+      briefSummary = sidePageBriefSummary(briefData);
     } else if (briefData) {
       const bdTitle = briefData.title != null ? String(briefData.title) : null;
       const sections = Array.isArray(briefData.sections) ? briefData.sections
@@ -292,6 +322,7 @@ export function registerSeoBriefTools(server: McpServer) {
       "Returns full detail by default (complete brief incl briefData). Use detail=\"medium\" for {id, type, status, title, clusterName, briefSummary, sidePageUrl, kind, truths, truthConflicts; refresh briefs add refreshPageUrl + changes[{action, text}]} or detail=\"short\" for {id, type, status}.",
       "`truths` lists the brand truths this brief says the page will be written from: [{truthId, name, reason, status}] (full detail adds slug, contentHash, snapshot). status `current` = unchanged; `changed` = the truth was edited since the brief was resolved (regenerate the page to pick it up, or re-resolve with seo_resolve_brief_truths); `deleted` = the truth no longer exists. `truthConflicts` flags truths that contradict each other.",
       "Use to inspect a brief before refining it with seo_edit_brief or approving it with seo_approve_briefs.",
+      "A side_page brief (type \"side_page\", deep feature / how-to / use-case page) carries briefData.serp, serpFormat, sources, stats, grounding, truthResolution, targeting.wordCountRange, targetKey and an `outline` shaped by pageType: how_to → explainer, needs, steps[5-8], mistakes, summary, productCard; feature → problem, rows[4-6], extras, facts, limits; use_case → problem, jobs[2-4] with rows[2-3], included, proof. Every step/row plans purpose, lengthWords, sourceUrls, optional productAngle and mediaPlan, and keeps a stable `id` (stp_…) that becomes the page's media slot key.",
     ].join(" "),
     {
       briefId: z.string().describe("Brief ID from seo_list_briefs"),
@@ -317,6 +348,7 @@ export function registerSeoBriefTools(server: McpServer) {
       return [
         "Create a single custom SEO brief on demand — the MCP entry point for the 'generate-one' custom-brief flow (previously only reachable via raw agent-v1 REST).",
         "Pass `clusterId` (from seo_create_cluster or seo_list_clusters) to add this brief into an EXISTING named cluster. Omit `clusterId` to fall back to the legacy behavior: a throwaway single-brief cluster is minted automatically (tagged origin=\"manual\").",
+        "type \"side_page\" + `pageType` (feature | how_to | use_case) plans a researched side page (optional `key` = page URL path, `parentSlug` = parent landing page, default the primary one). Approving it with seo_approve_briefs writes the page (article credits, ~4-7 min). For a one-call page use generate_side_page with depth \"deep\" instead.",
         "Async — returns `{ operationId, status }`. Poll get_job with the operationId until state is 'completed' (or 'failed'/'partially_failed'/'cancelled' on error), then call seo_get_brief with the briefId from the completed operation's result to read the generated outline.",
         ...(eta ? [`Typically takes ${eta}.`] : []),
       ].join(" ");
@@ -327,7 +359,23 @@ export function registerSeoBriefTools(server: McpServer) {
         .array(z.string().min(1))
         .optional()
         .describe("Additional supporting keywords to weave into the brief (default: none)"),
-      type: z.enum(["blog", "comparison", "tool", "landing"]).describe("Brief type"),
+      type: z
+        .enum(["blog", "comparison", "tool", "landing", "side_page"])
+        .describe("Brief type. \"side_page\" = researched feature / how-to / use-case side page (requires pageType)."),
+      pageType: z
+        .enum(["feature", "how_to", "use_case"])
+        .optional()
+        .describe("side_page only (required there): feature = one feature or service; how_to = step-by-step guide; use_case = one kind of customer and their jobs."),
+      key: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("side_page only: the page URL path, e.g. \"features/scheduler\" (up to 2 segments). Omitted = derived from the keyword."),
+      parentSlug: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("side_page only: slug of the landing page to put the page under. Omitted = the brand's primary landing page."),
       intent: z.string().optional().describe("Optional search-intent hint for the writer"),
       research: z
         .object({
@@ -358,13 +406,16 @@ export function registerSeoBriefTools(server: McpServer) {
         ),
       brandId: brandOpt,
     },
-    async ({ pillarKeyword, supportingKeywords, type, intent, research, selectedCompetitors, clusterId, languageCode, brandId }) => {
+    async ({ pillarKeyword, supportingKeywords, type, pageType, key, parentSlug, intent, research, selectedCompetitors, clusterId, languageCode, brandId }) => {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = {
         pillarKeyword,
         supportingKeywords: supportingKeywords ?? [],
         type,
       };
+      if (pageType !== undefined) body.pageType = pageType;
+      if (key !== undefined) body.key = key;
+      if (parentSlug !== undefined) body.parentSlug = parentSlug;
       if (intent !== undefined) body.intent = intent;
       if (research !== undefined) body.research = research;
       if (selectedCompetitors !== undefined) body.selectedCompetitors = selectedCompetitors;
@@ -395,6 +446,7 @@ export function registerSeoBriefTools(server: McpServer) {
       "Pass `briefData` (the full replacement JSON for the brief outline — H2s, FAQs, keyword targets, etc.) and/or `status` ('approved' | 'rejected').",
       "Approving via this tool fires L4 article/comparison generation immediately and returns { brief, operationId } — prefer seo_approve_briefs for the canonical approval step.",
       "Typical refinement loop: seo_get_brief → mutate briefData locally → seo_edit_brief with the new briefData (status omitted) → seo_approve_briefs.",
+      "side_page briefs: edit the `outline` items (purpose, lengthWords, sourceUrls, mediaPlan, titles/headlines) in place and keep each item's `id` — ids are kept so media slots survive; new items get fresh ids. On a side_page brief that already has a page (status drafted), `status: \"approved\"` regenerates the page from the brief (new draft version, same item ids and slot keys).",
       "To change which brand truths the page is written from, pass `truthIds: { add?: string[], remove?: string[] }` ON ITS OWN (not with briefData or status). Added ids must be existing, non-deleted truths of this brand (brand_truth_list); they are stored with reason \"Added manually\". Returns { brief, truths, truthConflicts }.",
     ].join(" "),
     {
@@ -460,6 +512,7 @@ export function registerSeoBriefTools(server: McpServer) {
       "Approves one or more SeoBriefs and AUTO-fires L4 article/comparison generation immediately — do NOT call seo_write_article after this.",
       `Typically takes ${etaFor("seo_article_generate")}.`,
       "After approval, poll each returned operationId with get_job until state is `completed` (or `failed`/`partially_failed`/`cancelled` on error). A brief in status `writing` means generation is already in progress — poll the existing operation, do not re-submit.",
+      "A side_page brief writes its feature / how-to / use-case side page on the parent landing page (article credits, ~4-7 min; needs a landing page, 409-style failure when a different kind of page already holds its URL). The completed job result carries sidePageId, sidePageSlug, wordCount and verification.",
       "A REFRESH brief (kind=\"refresh\", from a refresh roadmap item) does not write a new article: approving it REWRITES the existing article in place, following briefData.changes (rewrite/add/keep/remove). Check seo_get_brief first and confirm with the user. (seo_write_article does NOT work on refresh briefs: 400 not_supported_for_refresh.)",
       "Body: briefIds (array, max 200).",
       "Response: { approved, failed: [{briefId, reason}], operationIds, operations: [{briefId, operationId, type}] }.",
