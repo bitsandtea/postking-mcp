@@ -64,3 +64,8 @@ export function visualEditorUrl(brandId: string, postId: string, platform: strin
 export function postDetailUrl(brandId: string, postId: string): string {
   return `${webUrl}/dashboard/brands/${brandId}/posts/${postId}`;
 }
+
+/** The Medium version's own page in PostKing: review it and send it from there. */
+export function mediumSendUrl(brandId: string, articleId: string): string {
+  return `${webUrl}/dashboard/brands/${brandId}/articles/${articleId}`;
+}

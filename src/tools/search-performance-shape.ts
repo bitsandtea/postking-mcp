@@ -279,6 +279,8 @@ export interface ShapeSearchPerformanceOpts {
   provider?: string;
   sections: SearchPerformanceSection[];
   limit: number;
+  /** Rows skipped in topQueries/topPages (server-side paging). Default 0. */
+  offset?: number;
   granularity: Granularity;
   detail: Detail;
 }
@@ -297,6 +299,10 @@ export interface ShapeSearchPerformanceOpts {
  */
 export function shapeSearchPerformance(data: unknown, opts: ShapeSearchPerformanceOpts): Record<string, unknown> {
   const { days, provider, sections, limit, granularity, detail } = opts;
+  const offset = opts.offset ?? 0;
+  // limit may be up to 1000 for queries/pages (server-paged); every other
+  // list-shaped section keeps the historical 200-row cap.
+  const otherLimit = Math.min(limit, 200);
   const raw = asObj(data);
   const wantSections = new Set<SearchPerformanceSection>(sections);
   if (provider === "google_analytics") wantSections.add("analytics");
@@ -322,26 +328,47 @@ export function shapeSearchPerformance(data: unknown, opts: ShapeSearchPerforman
     count += summaryRows.length;
     total += summaryRows.length;
   }
-  if (wantSections.has("queries")) {
-    const sliced = queryRows.slice(0, limit);
-    result.topQueries = projectList(detail, sliced, queryProj);
+  const pagedNotes: string[] = [];
+  const pagedSection = (
+    key: "queries" | "pages",
+    rows: Record<string, unknown>[],
+    serverTotal: unknown,
+    proj: Projector<Record<string, unknown>>,
+    outKey: "topQueries" | "topPages"
+  ) => {
+    const hasServerTotal = typeof serverTotal === "number" && Number.isFinite(serverTotal);
+    // Old servers ignore offset and return everything up to their own cap.
+    const sliced = rows.slice(0, limit);
+    result[outKey] = projectList(detail, sliced, proj);
     count += sliced.length;
-    total += queryRows.length;
-    if (sliced.length < queryRows.length) truncated = true;
-  }
-  if (wantSections.has("pages")) {
-    const sliced = pageRows.slice(0, limit);
-    result.topPages = projectList(detail, sliced, pageProj);
-    count += sliced.length;
-    total += pageRows.length;
-    if (sliced.length < pageRows.length) truncated = true;
-  }
+    if (!hasServerTotal) {
+      total += rows.length;
+      if (sliced.length < rows.length) truncated = true;
+      return;
+    }
+    const sectionTotal = serverTotal as number;
+    total += sectionTotal;
+    result[key === "queries" ? "queriesTotal" : "pagesTotal"] = sectionTotal;
+    result.offset = offset;
+    const next = offset + sliced.length;
+    const more = next < sectionTotal;
+    result[key === "queries" ? "queriesNextOffset" : "pagesNextOffset"] = more ? next : null;
+    if (more) truncated = true;
+    if (sliced.length > 0 && (more || offset > 0)) {
+      pagedNotes.push(
+        `Showing ${offset + 1}-${next} of ${sectionTotal} ${key}.${more ? ` Call again with offset=${next} for the next page.` : ""}`
+      );
+    }
+  };
+
+  if (wantSections.has("queries")) pagedSection("queries", queryRows, raw.topQueriesTotal, queryProj, "topQueries");
+  if (wantSections.has("pages")) pagedSection("pages", pageRows, raw.topPagesTotal, pageProj, "topPages");
   if (wantSections.has("timeseries")) {
     result.timeseries = aggregateTimeseries(summaryRows, granularity);
     result.granularity = granularity;
   }
   if (wantSections.has("content")) {
-    const sliced = contentRows.slice(0, limit);
+    const sliced = contentRows.slice(0, otherLimit);
     result.topContent = projectList(detail, sliced, contentProj);
     result.topContentTotal = contentRows.length;
     if (raw.topContentDegraded) result.topContentDegraded = true;
@@ -351,12 +378,12 @@ export function shapeSearchPerformance(data: unknown, opts: ShapeSearchPerforman
   }
   if (wantSections.has("analytics")) {
     const analyticsRaw = raw.analytics;
-    result.analytics = projectAnalytics(detail, analyticsRaw, limit);
+    result.analytics = projectAnalytics(detail, analyticsRaw, otherLimit);
     if (analyticsRaw != null && detail !== "short") {
       const a = asObj(analyticsRaw);
       const channelRows = asRows(a.channels);
       const aiRef = asObj(a.aiReferrals);
-      if (channelRows.length > limit || asRows(aiRef.bySource).length > limit || asRows(aiRef.topLandedPages).length > limit) {
+      if (channelRows.length > otherLimit || asRows(aiRef.bySource).length > otherLimit || asRows(aiRef.topLandedPages).length > otherLimit) {
         truncated = true;
       }
     }
@@ -365,15 +392,21 @@ export function shapeSearchPerformance(data: unknown, opts: ShapeSearchPerforman
     result.funnel = projectFunnel(raw.funnel);
   }
 
+  const nextCandidates = [result.queriesNextOffset, result.pagesNextOffset].filter((v): v is number => typeof v === "number");
+  if ("queriesNextOffset" in result || "pagesNextOffset" in result) {
+    result.nextOffset = nextCandidates.length > 0 ? Math.min(...nextCandidates) : null;
+  }
+
   result.count = count;
   result.total = total;
   result.truncated = truncated;
   result.detail = detail;
 
   const notes: string[] = [];
-  if (truncated) {
+  notes.push(...pagedNotes);
+  if (truncated && pagedNotes.length === 0) {
     notes.push(
-      `Showing ${count} of ${total} rows across the requested list sections (limit=${limit}, max 200). Raise \`limit\`, call detail="full" for uncapped analytics/channel breakdowns, or request another section (see availableSections) for more.`
+      `Showing ${count} of ${total} rows across the requested list sections (limit=${limit}). Raise \`limit\`, call detail="full" for uncapped analytics/channel breakdowns, or request another section (see availableSections) for more.`
     );
   }
   if (provider === "google_analytics") {

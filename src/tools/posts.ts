@@ -563,6 +563,7 @@ export function registerPostTools(server: McpServer) {
       "Replace a post's text. Pass the full new text; it overwrites the current text and is what gets published.",
       "Works on drafts and scheduled posts, not on already-posted ones. Visuals, schedule and account stay as they are.",
       "On a multi-variation post, only the post's text changes: the `variations` list in get_post keeps the originally generated versions.",
+      "For Reddit drafts (title or body) use reddit_edit_draft instead.",
     ].join(" "),
     {
       postId: z.string().describe("Post ID to update"),

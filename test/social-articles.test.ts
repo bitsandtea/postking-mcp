@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyHtmlToMarkdown, buildPasteKit } from "../src/tools/social-articles.js";
+import { compactRewriteReport } from "../src/tools/medium-articles.js";
 
 describe("bodyHtmlToMarkdown", () => {
   it("converts headings, lists, links and image markers", () => {
@@ -45,5 +46,52 @@ describe("buildPasteKit", () => {
     });
     expect(kit.coverImage).toMatchObject({ url: null, status: "no image yet", prompt: "a cover" });
     expect(kit.imagesMissing).toEqual([0]);
+  });
+});
+
+describe("bodyHtmlToMarkdown code", () => {
+  it("fences pre/code blocks, keeps their blank lines and escapes, and backticks inline code", () => {
+    const html = '<p>Run <code>pnpm i</code> now.</p><pre><code>if (a &lt; b) {\n\n\n  go("**x**");\n}</code></pre><p>after</p>';
+    const md = bodyHtmlToMarkdown(html);
+    expect(md).toContain("Run `pnpm i` now.");
+    expect(md).toContain('```\nif (a < b) {\n\n\n  go("**x**");\n}\n```');
+    expect(md.endsWith("after")).toBe(true);
+    expect(md).not.toMatch(/<[a-z]/);
+  });
+});
+
+describe("medium paste kit", () => {
+  const report = {
+    version: "rewrite",
+    mode: "light",
+    wordsKept: 0.8765,
+    passed: false,
+    checks: [
+      { id: "a", label: "No em dashes", status: "pass", detail: "" },
+      { id: "b", label: "Has a CTA link", status: "fail", detail: "none found", source: "code" },
+      { id: "c", label: "Product name", status: "needs_input", detail: "which product?", source: "judge" },
+    ],
+    titleOptions: [{ hook: "question", title: "Why?" }],
+    tags: ["seo"],
+    needsInput: ["Add a real number"],
+    changes: ["Shorter opening"],
+    coverIdea: "a desk",
+    draft: null,
+  };
+
+  it("uses the Medium editor, Medium steps and a compact report", () => {
+    const kit = buildPasteKit({ platform: "medium", title: "T", bodyHtml: "<p>x</p>", rewriteReport: report }) as any;
+    expect(kit.editorUrl).toBe("https://medium.com/new-story");
+    expect(kit.steps.join(" ")).toContain("Send");
+    expect(kit.rewriteReport).toMatchObject({ version: "rewrite", mode: "light", wordsKept: 0.88, passed: false, tags: ["seo"], titleOptions: ["Why?"], needsInput: ["Add a real number"], changes: ["Shorter opening"] });
+    expect(kit.rewriteReport.failedChecks).toEqual(["Has a CTA link: none found", "Product name: which product?"]);
+  });
+
+  it("leaves linkedin and x kits without a report", () => {
+    expect("rewriteReport" in buildPasteKit({ platform: "linkedin", title: "T", bodyHtml: "" })).toBe(false);
+  });
+
+  it("compactRewriteReport tolerates null", () => {
+    expect(compactRewriteReport(null)).toBeNull();
   });
 });

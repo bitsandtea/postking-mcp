@@ -305,6 +305,32 @@ export function registerRedditTools(server: McpServer) {
     }
   );
 
+  // ── Edit the text of a saved reddit draft ─────────────────────────────────
+  server.tool(
+    "reddit_edit_draft",
+    [
+      "Change the title, body and/or first comment of a saved Reddit draft (a post from reddit_rewrite / reddit_list_posts). Use this to change a Reddit post's title.",
+      "Send only the fields you want to change; each one replaces the current text in full, and everything else on the draft is kept. Free.",
+      "The draft is re-checked against the subreddit's rules. Returns { title, body, firstComment?, check, notes, status }: check.status is passed | needs_review | blocked, and check.ruleBreaks says which rule the new text breaks. Tell the user if it is not passed.",
+      "Edits the saved draft only; it cannot change a post that is already live on Reddit (Reddit does not allow title edits).",
+    ].join(" "),
+    {
+      postId: z.string().describe("Saved Reddit draft id (from reddit_list_posts)"),
+      title: z.string().min(1).max(300).optional().describe("New title, up to 300 characters"),
+      body: z.string().min(1).max(40000).optional().describe("Full new body"),
+      firstComment: z.string().max(10000).optional().describe("New first comment"),
+      brandId: brandOpt,
+    },
+    async ({ postId, title, body, firstComment, brandId }) => {
+      const id = requireBrandId(brandId);
+      if (title === undefined && body === undefined && firstComment === undefined) {
+        throw new Error("Send at least one of title, body or firstComment.");
+      }
+      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/reddit/posts/${encodeURIComponent(postId)}`, { title, body, firstComment });
+      return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+    }
+  );
+
   // ── Set the media on a saved reddit draft ─────────────────────────────────
   server.tool(
     "reddit_set_post_media",

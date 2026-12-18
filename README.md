@@ -9,9 +9,9 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 
 Connect Claude (Desktop, Cursor, or any MCP client) to your PostKing account and manage your entire content operation through conversation — generate posts, schedule them, repurpose URLs into social content, write and publish blog articles, generate landing pages and side pages, run SEO / GEO research and drafting, manage your asset library and weekly posting schedule, handle domains and API keys, and more.
 
-The server exposes **343 tools across 42 modules** — full parity with the `postking-cli`.
+The server exposes **359 tools across 43 modules** — full parity with the `postking-cli`.
 
-> **Transport note:** All 343 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
+> **Transport note:** All 359 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
 
 ## Get connected
 
@@ -144,6 +144,16 @@ _Available on stdio/local transport only. Remote HTTP transport authenticates vi
 | `get_calendar` | View upcoming scheduled content |
 | `generate_bulk_posts` | Fill a date range with AI-generated posts |
 
+### Social articles (LinkedIn, X, Medium)
+| Tool | Description |
+|------|-------------|
+| `generate_social_article` | Async: write a long-form LinkedIn or X article (text only; 25 credits) |
+| `get_social_article` | One article plus a paste kit (title, body markdown, images, editor URL); Medium versions also show the rewrite report |
+| `list_social_articles` | List LinkedIn / X / Medium articles by platform and status |
+| `update_social_article` | Edit an article, set its status, or record the published URL |
+| `rewrite_for_medium` | Async: make a Medium version of a blog article. `light` (default) keeps the author's wording and edits only title, subtitle, opening, typos, what Medium can't show and the ending; `full` rewrites everything. Runs the anti-slop pass, costs credits like `generate_social_article`, never changes the blog article |
+| `send_to_medium` | Queue a Medium version (or an unchanged `as_is` one, free) as ready and return the dashboard link. The draft does not exist in Medium until the user presses Send in the PostKing browser extension or on that page; nothing is ever published automatically |
+
 ### Repurpose
 | Tool | Description |
 |------|-------------|
@@ -179,6 +189,7 @@ _Reddit is a repurpose-to-Reddit workflow, not a scheduled publishing medium. Fl
 | `reddit_suggest` | Sync: suggest up to 8 best-fit subreddits for a specific piece of content, each with 2-3 posting angles, promotion mode, and buyer intent |
 | `reddit_rewrite` | Async: rewrite a blog article or raw content as a native Reddit post for a target subreddit |
 | `reddit_list_posts` | List saved Reddit posts (outputs of `reddit_rewrite`), cursor-paginated |
+| `reddit_edit_draft` | Change the title, body or first comment of a saved Reddit draft; it is re-checked against the subreddit's rules |
 | `reddit_set_post_media` | Attach library images (gallery up to 20) or one video to a saved Reddit draft, or clear it; the post kind follows the files and a warning flags subs that don't allow it |
 
 ### Blog

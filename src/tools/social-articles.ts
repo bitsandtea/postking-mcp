@@ -4,10 +4,13 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
 import { languageParam } from "../languages.js";
+import { compactRewriteReport, MEDIUM_EDITOR_URL, MEDIUM_STEPS, registerMediumArticleTools } from "./medium-articles.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
 const platformEnum = z.enum(["linkedin", "x"]);
+/** Read/update tools also cover Medium versions (made by rewrite_for_medium / send_to_medium). */
+const anyPlatformEnum = z.enum(["linkedin", "x", "medium"]);
 const statusEnum = z.enum(["generating", "draft", "ready", "published", "failed"]);
 
 const imageRefShape = {
@@ -22,6 +25,15 @@ type Img = { marker?: number; url?: string | null; alt?: string; caption?: strin
 /** Converts the article's constrained HTML (h2,h3,p,strong,em,ul,ol,li,blockquote,a,br + image placeholders) to markdown. */
 export function bodyHtmlToMarkdown(html: string): string {
   let out = html ?? "";
+  // Code first, kept aside so the passes below (and the blank-line squeeze) cannot touch it.
+  const code: string[] = [];
+  const stash = (md: string) => `\u0000CODE${code.push(md) - 1}\u0000`;
+  const unescapeHtml = (t: string) => t.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  out = out.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
+    const body = unescapeHtml(String(inner).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).replace(/^\n+|\n+$/g, "");
+    return `\n\n${stash("```\n" + body + "\n```")}\n\n`;
+  });
+  out = out.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => stash("`" + unescapeHtml(String(inner).replace(/<[^>]+>/g, "")) + "`"));
   out = out.replace(/<p[^>]*data-image-marker="(\d+)"[^>]*>\s*<\/p>/gi, (_m, n) => `\n\n[Image ${n}]\n\n`);
   out = out.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, t) => `\n\n## ${t}\n\n`);
   out = out.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, t) => `\n\n### ${t}\n\n`);
@@ -42,7 +54,8 @@ export function bodyHtmlToMarkdown(html: string): string {
   out = out.replace(/<\/p>/gi, "\n\n").replace(/<p[^>]*>/gi, "");
   out = out.replace(/<[^>]+>/g, "");
   out = out.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-  return out.replace(/\n{3,}/g, "\n\n").trim();
+  out = out.replace(/\n{3,}/g, "\n\n").trim();
+  return out.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => code[Number(i)] ?? "");
 }
 
 const asRecord = (v: unknown): Record<string, unknown> =>
@@ -60,7 +73,8 @@ export function buildPasteKit(article: Record<string, unknown>) {
   const bodyHtml = typeof article.bodyHtml === "string" ? article.bodyHtml : "";
   const cover = (article.coverImage ?? null) as Img;
   const inline = (Array.isArray(article.inlineImages) ? article.inlineImages : []) as NonNullable<Img>[];
-  const platform = article.platform === "x" ? "x" : "linkedin";
+  const platform = article.platform === "x" ? "x" : article.platform === "medium" ? "medium" : "linkedin";
+  const medium = platform === "medium";
   return {
     title: article.title ?? null,
     subtitle: article.subtitle ?? null,
@@ -70,15 +84,23 @@ export function buildPasteKit(article: Record<string, unknown>) {
     inlineImages: inline.map((i) => slotKit(i)),
     imagesMissing: [cover, ...inline].filter((i): i is NonNullable<Img> => !!i && !i.url).map((i) => i.marker ?? 0),
     teaserPost: article.teaserPost ?? null,
-    editorUrl: platform === "x" ? "https://x.com/compose/articles" : "https://www.linkedin.com/article/new/",
-    steps: [
-      `Open the ${platform === "x" ? "X Articles" : "LinkedIn article"} editor.`,
-      "Paste the title, subtitle and body (bodyMarkdown has [Image N] markers where images go).",
-      "Upload the cover image, then upload each inline image at its [Image N] marker (download from the URLs). Slots with \"no image yet\" can be generated in the PostKing dashboard, filled with a brand asset via update_social_article, or skipped.",
-      "Publish, then share the teaserPost. On X the teaserPost is the caption for the article (max 256 characters).",
-      "Call update_social_article with publishedUrl set to the live URL.",
-    ],
+    editorUrl: medium ? MEDIUM_EDITOR_URL : platform === "x" ? "https://x.com/compose/articles" : "https://www.linkedin.com/article/new/",
+    ...(medium ? { rewriteReport: compactRewriteReport(article.rewriteReport) } : {}),
+    steps: medium
+      ? MEDIUM_STEPS
+      : [
+          `Open the ${platform === "x" ? "X Articles" : "LinkedIn article"} editor.`,
+          "Paste the title, subtitle and body (bodyMarkdown has [Image N] markers where images go).",
+          "Upload the cover image, then upload each inline image at its [Image N] marker (download from the URLs). Slots with \"no image yet\" can be generated in the PostKing dashboard, filled with a brand asset via update_social_article, or skipped.",
+          "Publish, then share the teaserPost. On X the teaserPost is the caption for the article (max 256 characters).",
+          "Call update_social_article with publishedUrl set to the live URL.",
+        ],
   };
+}
+
+function mediumSummary(report: unknown) {
+  const r = compactRewriteReport(report);
+  return r ? { version: r.version, mode: r.mode, passed: r.passed, wordsKept: r.wordsKept, sentToMedium: !!r.draft } : null;
 }
 
 const listProj: Projector<Record<string, unknown>> = {
@@ -93,6 +115,7 @@ const listProj: Projector<Record<string, unknown>> = {
     publishedUrl: a.publishedUrl ?? null,
     createdAt: a.createdAt,
     metrics: a.metrics ?? null,
+    ...(a.platform === "medium" ? { sourceBlogArticleId: a.sourceBlogArticleId ?? null, medium: mediumSummary(a.rewriteReport) } : {}),
   }),
 };
 
@@ -141,9 +164,10 @@ export function registerSocialArticleTools(server: McpServer) {
   server.tool(
     "get_social_article",
     [
-      "Get one LinkedIn/X article by id, plus a paste kit: title, subtitle, bodyHtml, bodyMarkdown (with [Image N] markers), cover and inline image URLs (+ alt/caption), teaser post, and the editor URL.",
+      "Get one LinkedIn/X/Medium article by id, plus a paste kit: title, subtitle, bodyHtml, bodyMarkdown (with [Image N] markers), cover and inline image URLs (+ alt/caption), teaser post, and the editor URL.",
       "There is no publishing API — present the kit to the user to paste into the LinkedIn/X editor, then call update_social_article with `publishedUrl` once it is live.",
       "If status is 'generating', poll get_job with the article's operationId; 'failed' carries an `error`.",
+      "Medium versions (made by rewrite_for_medium or send_to_medium) also carry a compact `rewriteReport` in the kit: title options, tags, what needs the author's input, changes, words kept, failed checks. Review it with the user before send_to_medium; the editor is https://medium.com/new-story and the user presses Send in the PostKing extension to make the draft.",
     ].join(" "),
     {
       articleId: z.string().describe("Social article ID"),
@@ -164,6 +188,8 @@ export function registerSocialArticleTools(server: McpServer) {
               ? "Still generating. Poll get_job(operationId, wait: true), then call this again."
               : article.status === "failed"
                 ? `Generation failed: ${String(article.error ?? "unknown error")}. Generate again.`
+                : article.platform === "medium"
+                ? "Review the rewriteReport with the user. To send: send_to_medium, then the user presses Send in the PostKing extension (it makes the Medium draft; nothing is published). Or paste by hand, then call update_social_article with publishedUrl."
                 : "Have the user paste this into the editor, then call update_social_article with publishedUrl.",
           }, null, 2),
         }],
@@ -175,21 +201,23 @@ export function registerSocialArticleTools(server: McpServer) {
   server.tool(
     "list_social_articles",
     [
-      "List the brand's LinkedIn/X long-form articles, optionally filtered by platform and status.",
+      "List the brand's LinkedIn/X/Medium long-form articles, optionally filtered by platform and status. platform 'medium' lists the Medium versions of blog articles (rewrite or as-is).",
       "short {id,platform,title,status}; medium adds wordCount, targetKeyword, publishedUrl, createdAt, metrics; full = raw (includes bodies). Use get_social_article for the paste kit.",
       "Each article has a `metrics` field, always null today: PostKing does not collect views or reactions from LinkedIn Pulse / X articles (the response's `metricsNote` says so) — null means not collected, not zero. Do not report article performance from this tool.",
     ].join(" "),
     {
-      platform: platformEnum.optional().describe("Filter by platform."),
+      platform: anyPlatformEnum.optional().describe("Filter by platform."),
       status: statusEnum.optional().describe("Filter by status."),
+      sourceBlogArticleId: z.string().optional().describe("Only articles made from this blog article (list_blogs)."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
-    async ({ platform, status, detail, brandId }) => {
+    async ({ platform, status, sourceBlogArticleId, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       if (platform) qs.set("platform", platform);
       if (status) qs.set("status", status);
+      if (sourceBlogArticleId) qs.set("sourceBlogArticleId", sourceBlogArticleId);
       const q = qs.toString();
       const data = await api.get<any>(`/api/agent/v1/brands/${id}/social-articles${q ? `?${q}` : ""}`);
       const rows = (Array.isArray(data?.articles) ? data.articles : []) as Record<string, unknown>[];
@@ -198,12 +226,14 @@ export function registerSocialArticleTools(server: McpServer) {
   );
 
   // ── Update ────────────────────────────────────────────────────────────────
+  registerMediumArticleTools(server);
+
   server.tool(
     "update_social_article",
     [
-      "Edit a LinkedIn/X article, or record that it was published.",
+      "Edit a LinkedIn/X/Medium article, or record that it was published. Medium versions can be edited the same way (title, subtitle, bodyHtml) and set to status 'ready' (see also send_to_medium); the Medium draft itself is made by the PostKing extension.",
       "After the user pastes the article into LinkedIn/X, call this with `publishedUrl` — setting it marks the article published (feeds the AI-visibility probe and the teaser post).",
-      "bodyHtml allows only h2, h3, p, strong, em, ul, ol, li, blockquote, a, br; keep image placeholders as <p data-image-marker=\"N\"></p>. coverImage swaps the cover for a brand asset (null clears it); inlineImages replaces the full inline list and every marker must exist as a placeholder in bodyHtml.",
+      "bodyHtml allows only h2, h3, p, strong, em, ul, ol, li, blockquote, a, br (Medium versions also pre and code); keep image placeholders as <p data-image-marker=\"N\"></p>. coverImage swaps the cover for a brand asset (null clears it); inlineImages replaces the full inline list and every marker must exist as a placeholder in bodyHtml.",
       "Editing is free. Empty image slots can be filled with a brand asset here, or users can generate images in the PostKing dashboard.",
     ].join(" "),
     {
@@ -213,7 +243,7 @@ export function registerSocialArticleTools(server: McpServer) {
       bodyHtml: z.string().optional().describe('Allowed tags only: h2, h3, p, strong, em, ul, ol, li, blockquote, a, br. Keep image placeholders as <p data-image-marker="N"></p>. Anything else is stripped.'),
       teaserPost: z.string().nullable().optional().describe("Companion post to share the article. On X articles this is the caption posted with the article (max 256 characters, plain text)."),
       targetKeyword: z.string().nullable().optional(),
-      publishedUrl: z.string().url().nullable().optional().describe("Live URL after pasting the article into LinkedIn / X. Setting it marks the article published."),
+      publishedUrl: z.string().url().nullable().optional().describe("Live URL after pasting the article into LinkedIn / X / Medium. Setting it marks the article published."),
       status: z.enum(["draft", "ready", "published"]).optional(),
       coverImage: z.object(imageRefShape).nullable().optional().describe("Swap the cover for a brand asset; null clears it. Empty slots are kept as-is."),
       inlineImages: z
@@ -226,7 +256,7 @@ export function registerSocialArticleTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const data = await api.patch<any>(`/api/agent/v1/brands/${id}/social-articles/${articleId}`, patch);
       const article = asRecord(data?.article ?? data);
-      return { content: [{ type: "text" as const, text: JSON.stringify({ article: { id: article.id, platform: article.platform, title: article.title, status: article.status, publishedUrl: article.publishedUrl ?? null, wordCount: article.wordCount }, updated: true }, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ article: { id: article.id, platform: article.platform, title: article.title, status: article.status, publishedUrl: article.publishedUrl ?? null, wordCount: article.wordCount, ...(article.platform === "medium" ? { rewriteReport: compactRewriteReport(article.rewriteReport) } : {}) }, updated: true }, null, 2) }] };
     }
   );
 }

@@ -29,6 +29,7 @@ export function registerReplyDraftTools(server: McpServer) {
       "threadUrl: Reddit must be a thread URL like https://www.reddit.com/r/<sub>/comments/<id>/…; Quora must be a question URL like https://www.quora.com/<question-slug> (not a profile, space, topic or /answer/ link). platform must match the URL. body is 1-10,000 characters.",
       "humanize (boolean, default false): runs PostKing's anti-slop + humanizer pass on the body before it's stored; the stored text is the cleaned version. Markdown (lists, bold, links, code) is kept; if the pass fails nothing is stored. Free.",
       "Reddit only: the community's rules are checked before saving. Where links or self-promotion are not allowed, markdown links are reduced to their text and links to the brand's own site are replaced with the brand name (third-party links are left and reported). If the rules cannot be loaded, the body is saved unchanged. The result includes ruleCheck (subreddit, policy, reason, linksReplaced, linksLeft, note); read ruleCheck.note.",
+      "draft.tag says what the saved text carries: link (the brand's own link), mention (names the brand, no link) or value_only (neither). It is worked out from the text, so there is nothing to set; the extension shows it to the user.",
       "Returns { draft, humanized, ruleCheck? } with status 'queued'. Track it with reply_drafts_list (queued → filled once the extension has filled the box, → posted once the extension finds it live on Reddit (done when marked manually), or failed with an error such as 'Thread is archived').",
     ].join(" "),
     {
@@ -68,6 +69,7 @@ export function registerReplyDraftTools(server: McpServer) {
       "List the brand's reply drafts, oldest first. Free, read-only.",
       "status filter: one of queued | filled | posted | removed | stale | done | failed | cancelled, or an array of them. Omit for all. limit 1-100 (default 50).",
       "queued = waiting for the extension; filled = text is in the box, waiting for the user to post; posted = the extension found it live on Reddit or Quora; removed = mods removed it or it is hidden from the public; stale = filled over 72h ago and never found live (re-queue it); done = user marked it posted (Quora / manual); failed = see `error`; cancelled.",
+      "Each draft has a `tag`, read from its text: link (contains the brand's own link), mention (names the brand, no link) or value_only (neither). The extension shows it on the draft; edit the text to change it.",
       "Quora drafts also carry a `quora` field once the extension has found the answer live: { answerUrl, views, upvotes, shares, comments, status: live | removed, collapseType, lastSyncedAt }. The numbers are filled in by the extension's Quora sync about twice a day (lastSyncedAt says how fresh they are); `quora` is null until an answer was matched, and Reddit drafts never have it. A Quora draft moves to posted when the answer is found live and to removed when Quora deleted, hid or collapsed it.",
     ].join(" "),
     {

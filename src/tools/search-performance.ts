@@ -58,7 +58,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
       "Search Console (Google/Bing) + GA4 performance readout for the brand — clicks, impressions, CTR, position, GA4 session/engagement/revenue numbers, an experimental search-to-GA funnel, and per-content-asset rollups. Proxies the Search Performance dashboard's core read model.",
       "Pick which slices to return with `sections` (default [\"summary\", \"analytics\"] — GA4 is the headline gap this tool used to miss entirely): \"summary\" = per-provider Search Console totals (never includes a google_analytics row — GA4 has no clicks/impressions/position concept, see below); \"queries\" = top search queries; \"pages\" = top landing pages; \"timeseries\" = clicks/impressions over time, bucketed by `granularity` and combined across providers into columnar {dates,clicks,impressions} arrays; \"analytics\" = the GA4 readout (sessions, engagement, revenue, AI-referral traffic, channel breakdown); \"funnel\" = the experimental Seen-to-Clicked-to-Visited-to-Engaged-to-Converted funnel (null unless both a search-console AND a GA connection are active); \"content\" = per-content-asset SEO+GA4 rollup (topContentDegraded is surfaced when the server failed to join content assets this call). The response echoes `availableSections`.",
       "`provider` filters \"summary\"/\"timeseries\" to one connected source. Passing `provider: \"google_analytics\"` returns an empty (correctly so) `summary` — GA4 rows never appear there — and automatically adds the \"analytics\" section so you still get real numbers back; a `note` explains this when it happens.",
-      "`limit` (default 25, max 200) caps every list-shaped section: queries/pages/content rows, and (at detail=\"medium\"/\"full\") the analytics section's channels/aiReferrals.bySource/aiReferrals.topLandedPages arrays. `detail` controls verbosity: short = headline scalars only, no timeseries; medium = adds capped breakdowns + timeseries downsampled to weekly buckets; full = the raw API shape, timeseries capped to the most recent `limit` points instead of bucketed.",
+      "`limit` (default 25, max 1000) and `offset` (default 0) page the \"queries\" and \"pages\" sections server-side: the response reports `queriesTotal` / `pagesTotal` (the real counts, not the returned slice), `offset`, `nextOffset` (null when nothing is left) and `truncated`; call again with offset=nextOffset to walk the full list (sorted by clicks, then impressions). Content rows and (at detail=\"medium\"/\"full\") the analytics section's channels/aiReferrals.bySource/aiReferrals.topLandedPages arrays are capped at min(limit, 200) per call. (at detail=\"medium\"/\"full\") the analytics section's channels/aiReferrals.bySource/aiReferrals.topLandedPages arrays. `detail` controls verbosity: short = headline scalars only, no timeseries; medium = adds capped breakdowns + timeseries downsampled to weekly buckets; full = the raw API shape, timeseries capped to the most recent `limit` points instead of bucketed.",
       "For a single page's queries, trend and citations use `search_page_performance`. Requires at least one connected search source (see `search_sources`) — an unconnected brand returns an empty summary, not an error.",
     ].join(" "),
     {
@@ -84,10 +84,17 @@ export function registerSearchPerformanceTools(server: McpServer) {
         .number()
         .int()
         .min(1)
-        .max(200)
+        .max(1000)
         .optional()
         .default(25)
-        .describe("Max rows per list-shaped section (default 25, max 200)."),
+        .describe("Rows per call for queries/pages (default 25, max 1000); other list sections are capped at 200."),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .default(0)
+        .describe("Rows to skip in queries/pages (default 0). Pass the previous response's nextOffset to get the next page."),
       granularity: z.enum(["day", "week", "month"]).optional().default("week").describe("Bucket size for the timeseries section (default week)."),
       host: z
         .string()
@@ -98,16 +105,18 @@ export function registerSearchPerformanceTools(server: McpServer) {
       detail: detailParam("short"),
       brandId: brandOpt,
     },
-    async ({ days, provider, origin, sections, limit, granularity, host, detail, brandId }) => {
+    async ({ days, provider, origin, sections, limit, offset, granularity, host, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       qs.set("days", String(days));
+      qs.set("limit", String(limit));
+      qs.set("offset", String(offset));
       if (provider) qs.set("provider", provider);
       if (origin) qs.set("origin", origin);
       if (host) qs.set("host", host);
       const suffix = `?${qs.toString()}`;
       const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance${suffix}`);
-      const result = shapeSearchPerformance(data, { days, provider, sections, limit, granularity, detail });
+      const result = shapeSearchPerformance(data, { days, provider, sections, limit, offset, granularity, detail });
       result.dashboardUrl = brandDashboardUrl(id, "search_performance");
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     }
@@ -302,20 +311,32 @@ export function registerSearchPerformanceTools(server: McpServer) {
     [
       "Search performance for ONE page URL (an article, landing page or side page): per-provider `totals` (clicks, impressions, ctr, position) from Google Search Console and Bing, the top `queries` it gets impressions for (Google Search Console only; clicks, impressions, ctr, position per query), a weekly `timeseries` ({dates, clicks, impressions, position} columnar arrays), `ga4` landing-page engagement (sessions, engagementRate, avgEngagementTime in seconds, keyEvents, aiReferralSessions), `googleAi` (this page's Google AI Overviews + AI Mode aiClicks, aiImpressions, aiCtr, classicClicks, classicImpressions and aiShare over the window; null when none; no position or queries exist for AI data), and `bingAiCitations` (Copilot citation snapshots for that page).",
       "Pass the page's full `url`; http/https, www, trailing slash and tracking params are matched either way. Sections that are not stored for the page come back null, and `notes` says why (no connection, page not in the synced top pages, no AI-citation import). Bing grounding queries are not stored per page, so `bingAiCitations.groundingQueries` is always null; use `search_ai_citations` for site-wide ones. Reads already-synced data only. Free.",
-      "Use it before refreshing an article to see which queries it ranks for and where it sits, whether impressions are trending up or down, and whether AI assistants cite it. Use `search_performance` for site-wide numbers. `days` is 7, 28, 90, 180 or 480 (default 90); `limit` caps `queries` (default 50, max 200).",
+      "Use it before refreshing an article to see which queries it ranks for and where it sits, whether impressions are trending up or down, and whether AI assistants cite it. Use `search_performance` for site-wide numbers. `days` is 7, 28, 90, 180 or 480 (default 90); `limit` (default 50, max 1000) and `offset` (default 0) page `queries`; the response gives `queriesTotal` (real count), `offset` and `nextOffset` (null when done).",
       "Data comes from the brand's connected Google Search Console and Bing Webmaster Tools accounts. Calls the PostKing Agent API (`GET /api/agent/v1/brands/{brandId}/search-performance/page`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/seo-pipeline.",
     ].join(" "),
     {
       url: z.string().min(1).describe("Full URL of the page, e.g. https://example.com/blog/my-article"),
       days: DAYS.optional().default(90).describe(DAYS_DESC),
-      limit: z.number().int().min(1).max(200).optional().default(50).describe("Max queries returned, top by impressions (default 50, max 200)."),
+      limit: z.number().int().min(1).max(1000).optional().default(50).describe("Max queries returned per call, top by impressions (default 50, max 1000)."),
+      offset: z.number().int().min(0).optional().default(0).describe("Queries to skip (default 0). Pass the previous response's nextOffset for the next page."),
       brandId: brandOpt,
     },
-    async ({ url, days, limit, brandId }) => {
+    async ({ url, days, limit, offset, brandId }) => {
       const id = requireBrandId(brandId);
-      const qs = new URLSearchParams({ url, days: String(days), limit: String(limit) });
+      const qs = new URLSearchParams({ url, days: String(days), limit: String(limit), offset: String(offset) });
       const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/page?${qs.toString()}`);
       const result: Record<string, unknown> = { ...asObj(data), dashboardUrl: brandDashboardUrl(id, "search_performance") };
+      const queriesTotal = result.queriesTotal;
+      if (typeof queriesTotal === "number") {
+        const returned = asRows(result.queries).length;
+        const next = offset + returned;
+        const more = next < queriesTotal;
+        result.nextOffset = more ? next : null;
+        result.truncated = more;
+        if (returned > 0 && (more || offset > 0)) {
+          result.note = `Showing ${offset + 1}-${next} of ${queriesTotal} queries.${more ? ` Call again with offset=${next} for the next page.` : ""}`;
+        }
+      }
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     }
   );
