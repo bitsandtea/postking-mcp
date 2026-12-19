@@ -9,9 +9,9 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 
 Connect Claude (Desktop, Cursor, or any MCP client) to your PostKing account and manage your entire content operation through conversation — generate posts, schedule them, repurpose URLs into social content, write and publish blog articles, generate landing pages and side pages, run SEO / GEO research and drafting, manage your asset library and weekly posting schedule, handle domains and API keys, and more.
 
-The server exposes **359 tools across 43 modules** — full parity with the `postking-cli`.
+The server exposes **362 tools across 44 modules** — full parity with the `postking-cli`.
 
-> **Transport note:** All 359 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
+> **Transport note:** All 362 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
 
 ## Get connected
 
@@ -489,6 +489,15 @@ _Canonical flow: `reply_draft_create` (Reddit thread or Quora question + text) �
 | `reddit_performance` | How PostKing-made Reddit posts and replies are doing (views, upvotes, removals, still to post, per-community results); `days` 7/30/90. Data synced by the extension |
 | `reply_draft_update` | Edit a draft's `body` (optional `humanize`); only queued/filled/failed/stale drafts; re-queues it |
 | `reply_draft_cancel` | Cancel a reply draft (status becomes cancelled) |
+
+### Agent updates
+_For websites hosted outside PostKing. The PostKing team adds a change request for the brand; the client's agent runs `agent_updates_list` (open ones) → `agent_update_get` → applies it to the site's code with the user's normal approvals → `agent_update_reply` (a plain report of what was applied, skipped or refused and why; PostKing reads it and decides the state: done, partially done, refused or still sent). Updates are added and deleted in the PostKing admin area, so there is no tool for it._
+
+| Tool | Description |
+|------|-------------|
+| `agent_updates_list` | List the brand's agent updates without bodies, newest first; `status` defaults to open, optional `limit` |
+| `agent_update_get` | One update with its full markdown and earlier replies |
+| `agent_update_reply` | Send a `reply` (up to 20,000 chars); returns the state PostKing decided and why |
 
 ### Dashboard
 | Tool | Description |

@@ -60,6 +60,7 @@ import { registerSearchPerformanceTools } from "./tools/search-performance.js";
 import { registerSocialPerformanceTools } from "./tools/social-performance.js";
 import { registerAiVisibilityProbeTools } from "./tools/ai-visibility-probe.js";
 import { registerReplyDraftTools } from "./tools/reply-drafts.js";
+import { registerAgentUpdateTools } from "./tools/agent-updates.js";
 import { registerBrandToolsTools } from "./tools/brand-tools.js";
 import { registerExportTools } from "./tools/export.js";
 import { registerPrompts } from "./prompts.js";
@@ -243,6 +244,7 @@ This server also exposes guided prompts for common end-to-end flows — \`gettin
   registerSocialPerformanceTools(server);
   registerAiVisibilityProbeTools(server);
   registerReplyDraftTools(server);
+  registerAgentUpdateTools(server);
   registerBrandToolsTools(server);
   registerExportTools(server);
   registerPrompts(server);

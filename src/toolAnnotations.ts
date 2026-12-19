@@ -55,6 +55,8 @@ const EXPLICIT_HINTS: Record<string, Hints> = {
   // Replaces a draft's body and re-queues it: same input, same result.
   reply_draft_update: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 
+  // Sets a status on an update: repeating the same call gives the same result.
+
   revoke_api_key: DESTRUCTIVE,
   disconnect_social_account: DESTRUCTIVE,
   remove_brand_language: DESTRUCTIVE,
