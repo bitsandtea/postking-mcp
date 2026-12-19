@@ -61,6 +61,13 @@ interface SessionEntry {
   server: McpServer;
   token: string;
   sessionId: string;
+  /** Introspected user the session was opened by; other users may not reuse it. */
+  userId: string | null;
+}
+
+/** A session may only be used by the user who opened it. */
+export function sessionBelongsToUser(entry: { userId: string | null }, userId: string | null): boolean {
+  return entry.userId !== null && entry.userId === userId;
 }
 
 const sessions = new Map<string, SessionEntry>();
@@ -291,6 +298,12 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
+      if (entry && !sessionBelongsToUser(entry, userId)) {
+        // Same answer as an unknown id, so a guessed id reveals nothing.
+        sendSessionNotFound(res);
+        return;
+      }
+
       if (!entry) {
         const newSessionId = randomUUID();
         const transport = new StreamableHTTPServerTransport({
@@ -298,7 +311,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         });
         const server = createServer(token);
         await server.connect(transport);
-        entry = { transport, server, token, sessionId: newSessionId };
+        entry = { transport, server, token, sessionId: newSessionId, userId };
         sessions.set(newSessionId, entry);
         transport.onclose = () => {
           sessions.delete(newSessionId);
@@ -306,9 +319,8 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         };
       }
 
-      // Update the stored token to the current request's validated bearer.
-      // Hermes rotates tokens on OAuth refresh; keeping the entry token current
-      // ensures the forwarded Authorization header is never a revoked token.
+      // Use THIS request's own validated bearer; never a token another request stored
+      // on the shared session entry (a concurrent request could have replaced it).
       entry.token = token;
 
       const body = await readBody(req).catch(() => undefined);
@@ -316,7 +328,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       // Bind the validated bearer AND the session ID for the duration of this
       // request so all tool calls downstream can read them without process.env.
       const currentEntry = entry;
-      await runWithToken(currentEntry.token, () =>
+      await runWithToken(token, () =>
         runWithSession(currentEntry.sessionId, () =>
           runWithUserId(userId, () => currentEntry.transport.handleRequest(req, res, body))
         )

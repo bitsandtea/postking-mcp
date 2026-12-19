@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import { api } from "../client.js";
+import { getTransport } from "../config.js";
 import { requireBrandId } from "../state.js";
 import { classifyDirectUpload, oversizeBase64Message, uploadDirect } from "../assetUpload.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
@@ -176,9 +177,18 @@ export function registerVisualTools(server: McpServer) {
   );
 
   // ── Upload asset (file path or base64) ────────────────────────────────────
+  // filePath is read from the disk of the machine running this server. On the
+  // hosted HTTP transport that is OUR server, not the caller's computer, so the
+  // parameter is neither advertised nor honoured there.
+  const hosted = getTransport() === "http";
   server.tool(
     "upload_asset",
-    [
+    hosted ? [
+      "Upload an asset to the brand library from base64-encoded content.",
+      "This hosted server cannot read files from your computer. For anything but small images use the chunked flow: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
+      "Images and other files must be 10MB or smaller; documents (pdf, doc, docx, txt) up to 50MB via the chunked flow.",
+      "Returns the new asset ID and URL.",
+    ].join(" ") : [
       "Upload an asset to the brand library from a local file path or base64-encoded content.",
       "Prefer filePath for local files: the server reads and base64-encodes the file itself, avoiding truncation of large base64 strings over the tool_call boundary.",
       "fileBase64 is still supported for remote/inline use where no local path is available.",
@@ -188,7 +198,7 @@ export function registerVisualTools(server: McpServer) {
       "Returns the new asset ID and URL.",
     ].join(" "),
     {
-      filePath: z.string().optional().describe("Absolute path to a local file to upload. Preferred over fileBase64 for local files."),
+      ...(hosted ? {} : { filePath: z.string().optional().describe("Absolute path to a local file to upload. Preferred over fileBase64 for local files.") }),
       fileBase64: z.string().optional().describe("Base64-encoded file content. Use filePath instead when the file is local."),
       fileName: z.string().optional().describe("Original file name including extension, e.g. 'logo.png'. Derived from filePath if omitted."),
       mimeType: z.string().optional().describe("MIME type of the file, e.g. 'image/png'"),
@@ -197,7 +207,15 @@ export function registerVisualTools(server: McpServer) {
       tags: z.array(z.string()).optional().describe("Tags to apply, e.g. ['logo', 'brand']"),
       brandId: brandOpt,
     },
-    async ({ filePath, fileBase64, fileName, mimeType, name, description, tags, brandId }) => {
+    async (args) => {
+      const { fileBase64, fileName, mimeType, name, description, tags, brandId } = args;
+      const filePath = (args as { filePath?: string }).filePath;
+      if (filePath && getTransport() === "http") {
+        return {
+          content: [{ type: "text" as const, text: "filePath is not available on the hosted server. Send fileBase64, or use upload_asset_begin → upload_asset_chunk → upload_asset_finish." }],
+          isError: true,
+        };
+      }
       if (!filePath && !fileBase64) {
         return {
           content: [{ type: "text" as const, text: "Provide exactly one of filePath or fileBase64." }],

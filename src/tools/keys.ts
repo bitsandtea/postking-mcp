@@ -39,6 +39,7 @@ export function registerKeyTools(server: McpServer) {
     [
       "Create a new PostKing API key. The raw token (pk_live_*) is returned ONCE in this response and never shown again.",
       "Store it immediately — treat it like a password. Scope: 'write' (default) or 'read'.",
+      "Not available over an OAuth connection or with a brand-limited key (the request is refused); create keys from the PostKing dashboard instead.",
     ].join(" "),
     {
       name: z.string().optional().default("postking-mcp").describe("Descriptive name for the key"),
@@ -76,7 +77,7 @@ export function registerKeyTools(server: McpServer) {
   // ── Revoke API key ────────────────────────────────────────────────────────
   server.tool(
     "revoke_api_key",
-    "Permanently revoke an API key. Pass confirm: true to proceed — this is irreversible and any clients using this key will stop working immediately.",
+    "Permanently revoke an API key. Pass confirm: true to proceed — this is irreversible and any clients using this key will stop working immediately. Not available over an OAuth connection or with a brand-limited key; revoke from the PostKing dashboard instead.",
     {
       keyId: z.string().describe("API key ID from list_api_keys"),
       confirm: z.literal(true).describe("Must be true to confirm revocation"),

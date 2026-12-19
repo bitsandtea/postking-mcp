@@ -156,7 +156,7 @@ export function toPublicTokenSource(source: TokenSource): PublicTokenSource {
 export type Transport = "stdio" | "http";
 
 export function getTransport(): Transport {
-  return process.env.POSTKING_MCP_TRANSPORT === "http" ? "http" : "stdio";
+  return process.env.POSTKING_MCP_TRANSPORT?.toLowerCase() === "http" ? "http" : "stdio";
 }
 
 /**
