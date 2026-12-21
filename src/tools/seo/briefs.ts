@@ -8,6 +8,7 @@ import { brandDashboardUrl } from "../../links.js";
 import { etaFor } from "../../etas.js";
 import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT, languageParam } from "../../languages.js";
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../../cannibalizationGuard.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — brief review/approval, custom (one-off) brief creation, and
@@ -281,9 +282,9 @@ export function registerSeoBriefTools(server: McpServer) {
       if (language) qs.set("language", language);
       if (limit !== undefined) qs.set("limit", String(limit));
       if (cursor) qs.set("cursor", cursor);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const suffix = apiQuery(qs);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs${suffix}`
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs${suffix}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rawBriefs = Array.isArray(raw.briefs) ? raw.briefs : [];
@@ -332,7 +333,7 @@ export function registerSeoBriefTools(server: McpServer) {
     async ({ briefId, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/${briefId}`
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/${briefId}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {} as Record<string, unknown>;
       const result = project(detail, raw, getBriefProj);
@@ -422,7 +423,7 @@ export function registerSeoBriefTools(server: McpServer) {
       if (clusterId !== undefined) body.clusterId = clusterId;
       if (languageCode !== undefined) body.languageCode = languageCode;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/generate-one`,
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/generate-one`,
         body
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
@@ -498,7 +499,7 @@ export function registerSeoBriefTools(server: McpServer) {
       if (truthIds !== undefined) body.truthIds = truthIds;
       if (verify !== undefined) body.verify = verify;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/${briefId}`,
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/${briefId}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -529,7 +530,7 @@ export function registerSeoBriefTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = { briefIds };
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/bulk-approve`,
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/bulk-approve`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -557,7 +558,7 @@ export function registerSeoBriefTools(server: McpServer) {
       const body: Record<string, unknown> = {};
       if (language !== undefined) body.language = language;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/${briefId}/regenerate`,
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/${briefId}/regenerate`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -579,7 +580,7 @@ export function registerSeoBriefTools(server: McpServer) {
     async ({ briefId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/briefs/${briefId}/resolve-truths`,
+        apiPath`/api/agent/v1/brands/${id}/seo/briefs/${briefId}/resolve-truths`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -613,7 +614,7 @@ export function registerSeoBriefTools(server: McpServer) {
       if (briefId !== undefined) body.briefId = briefId;
       if (exactOnly !== undefined) body.exactOnly = exactOnly;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/cannibalization-check`,
+        apiPath`/api/agent/v1/brands/${id}/seo/cannibalization-check`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -677,7 +678,7 @@ export function registerSeoBriefTools(server: McpServer) {
       if (authorId !== undefined) body.authorId = authorId;
       try {
         const data = await api.post<unknown>(
-          `/api/agent/v1/brands/${id}/seo/roadmap/${roadmapItemId}/write`,
+          apiPath`/api/agent/v1/brands/${id}/seo/roadmap/${roadmapItemId}/write`,
           body
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };

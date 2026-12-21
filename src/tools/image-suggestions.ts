@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -58,7 +59,7 @@ export function registerImageSuggestionTools(server: McpServer) {
       if (gl !== undefined) body.gl = gl;
       if (hl !== undefined) body.hl = hl;
       if (openLicensedOnly !== undefined) body.openLicensedOnly = openLicensedOnly;
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/image-suggestions`, body);
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/image-suggestions`, body);
       const results = (data?.results ?? []) as ImageResult[];
       const result = { count: results.length, detail, results: projectList(detail, results, imageProjector) };
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };

@@ -8,6 +8,7 @@ import { languageParam, SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../cannibalizationGuard.js";
 import { etaFor } from "../etas.js";
 import { blogCtaEntryShape } from "./blog-ctas.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 // LIST tools must never carry article bodies — full bodies overflow small MCP clients.
 const HEAVY_ARTICLE_KEYS = ["postText", "postContent", "postContentHtml", "postContentHTML", "postContentMarkdown", "content", "body", "postBody", "bodyHtml"];
@@ -100,7 +101,7 @@ export function registerBlogTools(server: McpServer) {
       const qs = new URLSearchParams({ limit: String(limit), offset: String(offset), includeBody: detail === "full" ? "true" : "false" });
       if (status) qs.set("status", status);
       if (updatedSince) qs.set("updatedSince", updatedSince);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs?${qs.toString()}`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs${apiQuery(qs)}`);
       const serverPage = (data as any)?.pagination as { total?: number } | undefined;
       const rawPubs = (Array.isArray((data as any)?.publications) ? (data as any).publications : []) as Record<string, unknown>[];
       const allArticles = (Array.isArray((data as any)?.blogs) ? (data as any).blogs : []) as Record<string, unknown>[];
@@ -214,7 +215,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ title, description, layout, languageCode, hostingMode, siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/blogs`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/blogs`, {
         title,
         description,
         layout,
@@ -313,7 +314,7 @@ export function registerBlogTools(server: McpServer) {
           content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: title, description, domainId, routingType, pathPrefix, layout, hostingMode, siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash, redirectLegacyBlogPath, ctaSettings, ctaDestinations, defaultAuthorId." }],
         };
       }
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/publications/${publicationId}`, body);
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}`, body);
       const pub = data?.publication ?? data;
       return {
         content: [{ type: "text" as const, text: JSON.stringify({ id: pub?.id ?? publicationId, title: pub?.title, description: pub?.description, redirectLegacyBlogPath: pub?.redirectLegacyBlogPath ?? null, ctaSettings: pub?.ctaSettings ?? null, ctaDestinations: pub?.ctaDestinations ?? null, hostingMode: pub?.hostingMode ?? null, siteBaseUrl: pub?.siteBaseUrl ?? null, articlePattern: pub?.articlePattern ?? null, categoryPattern: pub?.categoryPattern ?? null, uncategorizedSegment: pub?.uncategorizedSegment ?? null, trailingSlash: pub?.trailingSlash ?? (pub?.articlePattern ? String(pub.articlePattern).endsWith("/") : false), updated: Object.keys(body) }, null, 2) }],
@@ -337,7 +338,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, hostingMode, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/publications/${publicationId}`, { hostingMode });
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}`, { hostingMode });
       const pub = data?.publication ?? data;
       return {
         content: [{ type: "text" as const, text: JSON.stringify({ id: pub?.id ?? publicationId, title: pub?.title, hostingMode: pub?.hostingMode ?? hostingMode }, null, 2) }],
@@ -355,7 +356,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/publications/${publicationId}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}`);
       return {
         content: [{ type: "text" as const, text: `Publication ${publicationId} deleted.` }],
       };
@@ -401,7 +402,7 @@ export function registerBlogTools(server: McpServer) {
     async ({ publicationId, topic, voiceProfileId, targetLength, primaryKeywords, secondaryKeywords, readabilityTarget, generateAiImage, imageVariationCount, attachVisualAsset, selectedAssetId, skipBrandContext, enrichWithPartnerData, language, authorId, forceCannibalization, brandId }) => {
       const id = requireBrandId(brandId);
       try {
-        const data = await api.post<any>(`/api/agent/v1/brands/${id}/blogs/generate`, {
+        const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/blogs/generate`, {
           blogId: publicationId,
           topic,
           voiceProfileId,
@@ -474,7 +475,7 @@ export function registerBlogTools(server: McpServer) {
       if (instructions !== undefined) body.instructions = instructions;
       if (voiceProfileId !== undefined) body.voiceProfileId = voiceProfileId;
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/brands/${id}/blogs/${blogId}/refresh`,
+        apiPath`/api/agent/v1/brands/${id}/blogs/${blogId}/refresh`,
         body
       );
       return {
@@ -518,7 +519,7 @@ export function registerBlogTools(server: McpServer) {
       if (verdict !== undefined) body.verdict = verdict;
       if (voiceId !== undefined) body.voiceId = voiceId;
       if (angle !== undefined) body.angle = angle;
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs/${blogId}/enrich`, body);
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs/${blogId}/enrich`, body);
       return {
         content: [
           {
@@ -550,7 +551,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, detail, maxContentChars, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs/${articleId}`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`);
       // The agent endpoint nests the article under `blog`; the GUI preview URL is
       // at blog.previewUrl and the dashboard edit URL is the envelope's webUrl.
       const a = ((data as any)?.blog ?? (data as any)?.article ?? data) as Record<string, unknown>;
@@ -740,7 +741,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, conversionLinks, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, redirectTo, robots, linkRel, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
         postTitle: title,
         postText: content,
         postDescription: description,
@@ -787,7 +788,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, scheduledAt, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, {
         status: "scheduled",
         scheduledAt,
       });
@@ -808,7 +809,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, redirectTo, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete(withRedirectTo(`/api/agent/v1/brands/${id}/blogs/${articleId}`, redirectTo));
+      const data = await api.delete(withRedirectTo(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, redirectTo));
       return {
         content: [{ type: "text" as const, text: `Article ${articleId} deleted. ${redirectNote(data)}` }],
       };
@@ -825,7 +826,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/authors`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/authors`);
       const rawAuthors = (Array.isArray((data as any)?.authors) ? (data as any).authors : []) as Record<string, unknown>[];
       const proj: Projector<Record<string, unknown>> = {
         short: (a) => ({ id: a.id, name: `${a.authorFirstName} ${a.authorLastName}`.trim(), isBrandDefault: a.isBrandDefault === true }),
@@ -857,7 +858,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories`);
       const rawCategories = ((data as any)?.categories ?? (Array.isArray(data) ? data : [])) as Record<string, unknown>[];
       const proj: Projector<Record<string, unknown>> = {
         short: (c) => ({ id: c.id, name: c.name, slug: c.slug }),
@@ -897,7 +898,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, name, slug, description, seoTitle, metaDescription, intro, noindex, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories`, { name, slug, description, seoTitle, metaDescription, intro, noindex });
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories`, { name, slug, description, seoTitle, metaDescription, intro, noindex });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -933,7 +934,7 @@ export function registerBlogTools(server: McpServer) {
           content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: name, slug, seoTitle, metaDescription, intro, noindex." }],
         };
       }
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories/${categoryId}`, body);
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories/${categoryId}`, body);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -951,7 +952,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ categoryId, publicationId, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories/${categoryId}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/blogs/${publicationId}/categories/${categoryId}`);
       return {
         content: [{ type: "text" as const, text: `Category ${categoryId} deleted.` }],
       };
@@ -968,7 +969,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/publications/${publicationId}/connections`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}/connections`);
       const connections = Array.isArray(data) ? data : (data?.connections ?? []);
       return {
         content: [
@@ -995,7 +996,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, connectionIds, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}/publish`, { connectionIds });
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}/publish`, { connectionIds });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -1015,7 +1016,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ publicationId, sourceUrl, limit, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/publications/${publicationId}/import`, { sourceUrl, limit });
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}/import`, { sourceUrl, limit });
       const arr = (Array.isArray((data as any)?.articles) ? (data as any).articles : []) as Record<string, unknown>[];
       const artProj: Projector<Record<string, unknown>> = {
         short: (a) => ({ id: a.id, title: a.postTitle ?? a.title, slug: a.postSlug ?? a.slug }),
@@ -1038,7 +1039,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ articleId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}/status`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}/status`);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -1064,7 +1065,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ firstName, lastName, email, url, about, linkedin, twitter, youtube, website, avatar, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/authors`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/authors`, {
         authorFirstName: firstName,
         authorLastName: lastName,
         authorEmail: email,
@@ -1102,7 +1103,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ authorId, firstName, lastName, email, url, about, linkedin, twitter, youtube, website, avatar, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/authors/${authorId}`, {
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/authors/${authorId}`, {
         authorFirstName: firstName,
         authorLastName: lastName,
         authorEmail: email,
@@ -1131,7 +1132,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ language, save, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/authors/generate`, { language, save });
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/authors/generate`, { language, save });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -1149,7 +1150,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ authorId, publicationId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.put<any>(`/api/agent/v1/brands/${id}/authors/default`, {
+      const data = await api.put<any>(apiPath`/api/agent/v1/brands/${id}/authors/default`, {
         authorId,
         ...(publicationId !== undefined ? { publicationId } : {}),
       });
@@ -1168,7 +1169,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/authors/side-page-defaults`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/authors/side-page-defaults`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -1189,7 +1190,7 @@ export function registerBlogTools(server: McpServer) {
       if (Object.keys(body).length === 0) {
         return { content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: comparison, feature." }] };
       }
-      const data = await api.put<any>(`/api/agent/v1/brands/${id}/authors/side-page-defaults`, body);
+      const data = await api.put<any>(apiPath`/api/agent/v1/brands/${id}/authors/side-page-defaults`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -1204,7 +1205,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs`);
       const rawPubs = (Array.isArray((data as any)?.publications) ? (data as any).publications : []) as Record<string, unknown>[];
       const proj: Projector<Record<string, unknown>> = {
         short: (p) => ({ id: p.id, name: p.title, languageCode: p.languageCode ?? null, publicUrl: p.publicUrl ?? null }),
@@ -1254,8 +1255,8 @@ export function registerBlogTools(server: McpServer) {
       if (type) params.set("type", type);
       if (priority) params.set("priority", priority);
       if (clusterId) params.set("clusterId", clusterId);
-      const qs = params.toString() ? `?${params.toString()}` : "";
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/seo/roadmap${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/seo/roadmap${qs}`);
       let result: unknown;
       if (detail === "short") {
         result = { stats: data?.stats };

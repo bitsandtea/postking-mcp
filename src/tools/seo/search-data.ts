@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { brandDashboardUrl } from "../../links.js";
+import { apiPath } from "../../apiPath.js";
 
 /**
  * SEO roadmap x real search data (feature 148). Search Console / Bing queries re-rank
@@ -26,7 +27,7 @@ export function registerSeoSearchDataTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/seo/search-data`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/search-data`);
       const base = data != null && typeof data === "object" ? (data as Record<string, unknown>) : { data };
       return { content: [{ type: "text" as const, text: JSON.stringify({ ...base, dashboardUrl: brandDashboardUrl(id, "seo_plan") }, null, 2) }] };
     }
@@ -44,7 +45,7 @@ export function registerSeoSearchDataTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/seo/search-data/reconcile`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/search-data/reconcile`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

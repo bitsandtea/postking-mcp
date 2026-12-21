@@ -1,5 +1,6 @@
 import { api } from "./client.js";
 import { config } from "./config.js";
+import type { ApiPath } from "./apiPath.js";
 
 interface WithOperationStatus {
   operationStatus?: string | Record<string, unknown> | null;
@@ -63,7 +64,7 @@ const TERMINAL_FAILURE = new Set([
  *             `null` (still running, not failed) instead of throwing.
  */
 export async function pollUntilDone<T extends WithOperationStatus>(
-  pollUrl: string
+  pollUrl: ApiPath
 ): Promise<T | null> {
   const deadline = Date.now() + config.generateGracePollMs;
 

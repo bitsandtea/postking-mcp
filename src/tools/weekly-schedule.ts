@@ -5,6 +5,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, project, type Projector } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
 import { languageParam } from "../languages.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -33,7 +34,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/weekly-schedule`
+        apiPath`/api/agent/v1/brands/${id}/weekly-schedule`
       );
       const proj: Projector<unknown> = {
         short: (d) => ({ enabled: (d as any).enabled }),
@@ -89,7 +90,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
     async ({ enabled, leadTimeDays, timezone, voiceProfileId, dayConfigs, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.put<unknown>(
-        `/api/agent/v1/brands/${id}/weekly-schedule`,
+        apiPath`/api/agent/v1/brands/${id}/weekly-schedule`,
         { enabled, leadTimeDays, timezone, voiceProfileId, dayConfigs }
       );
       const viewInBrowser = brandDashboardUrl(id, "weekly_schedule");
@@ -105,7 +106,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/weekly-schedule`,
+        apiPath`/api/agent/v1/brands/${id}/weekly-schedule`,
         { enabled: true }
       );
       const viewInBrowser = brandDashboardUrl(id, "weekly_schedule");
@@ -121,7 +122,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/weekly-schedule`,
+        apiPath`/api/agent/v1/brands/${id}/weekly-schedule`,
         { enabled: false }
       );
       const viewInBrowser = brandDashboardUrl(id, "weekly_schedule");
@@ -139,7 +140,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/weekly-schedule`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/weekly-schedule`);
       return {
         content: [{ type: "text" as const, text: "Weekly schedule deleted." }],
       };
@@ -163,7 +164,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const targetDate = new Date(date).toISOString();
       const data = await api.post<any>(
-        `/api/agent/v1/brands/${id}/posts/smart-week`,
+        apiPath`/api/agent/v1/brands/${id}/posts/smart-week`,
         {
           targetDate,
           // Omitted when the caller said nothing, so the server can tell

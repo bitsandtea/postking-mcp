@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerPendingActionTools(server: McpServer): void {
   server.tool(
@@ -10,7 +11,7 @@ export function registerPendingActionTools(server: McpServer): void {
       pendingActionId: z.string().describe("pendingActionId returned by a delete tool"),
     },
     async ({ pendingActionId }) => {
-      const data = await api.get<unknown>(`/api/agent/v1/pending-actions/${encodeURIComponent(pendingActionId)}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/pending-actions/${pendingActionId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

@@ -6,6 +6,7 @@
 // everything else keep the original base64 POST, capped locally so we never
 // send a request the server would silently truncate.
 import { extname } from "node:path";
+import { apiPath, apiRaw, type ApiPath } from "./apiPath.js";
 
 /** Raw-byte ceiling for the base64 JSON path (matches the server image cap; 10MB as base64 is ~13.4MB, under the 15MB inline body limit). */
 export const MAX_BASE64_PATH_BYTES = 10 * 1024 * 1024;
@@ -52,7 +53,7 @@ export function oversizeBase64Message(byteLength: number): string | null {
 }
 
 export interface DirectUploadArgs {
-  post: <T>(path: string, body?: unknown) => Promise<T>;
+  post: <T>(path: ApiPath, body?: unknown) => Promise<T>;
   fetchFn?: typeof fetch;
   brandId: string;
   bytes: Uint8Array;
@@ -74,8 +75,8 @@ interface UploadUrlResponse {
 /** upload-url → PUT to R2 (unauthenticated, exact signed headers) → complete. Returns the complete response. */
 export async function uploadDirect(a: DirectUploadArgs): Promise<unknown> {
   const doFetch = a.fetchFn ?? fetch;
-  const base = `/api/agent/v1/brands/${a.brandId}/assets`;
-  const presign = await a.post<UploadUrlResponse>(`${base}/upload-url`, {
+  const base = apiPath`/api/agent/v1/brands/${a.brandId}/assets`;
+  const presign = await a.post<UploadUrlResponse>(apiPath`${apiRaw(base)}/upload-url`, {
     name: a.name ?? a.fileName,
     fileName: a.fileName,
     type: a.type,
@@ -93,7 +94,7 @@ export async function uploadDirect(a: DirectUploadArgs): Promise<unknown> {
     throw new Error(`Direct upload to storage failed: HTTP ${put.status} ${text}`.trim());
   }
 
-  return a.post<unknown>(`${base}/complete`, {
+  return a.post<unknown>(apiPath`${apiRaw(base)}/complete`, {
     uploadToken: presign.uploadToken,
     name: a.name ?? a.fileName,
     ...(a.description ? { description: a.description } : {}),

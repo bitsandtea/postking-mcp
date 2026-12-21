@@ -4,6 +4,7 @@ import { ApiError, api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { brandDashboardUrl } from "../links.js";
 import { asObj, asRows } from "./search-performance-shape.js";
+import { apiPath, apiQuery, apiRaw } from "../apiPath.js";
 
 /**
  * Feature 165 — Google index status for published pages. Proxies
@@ -120,7 +121,7 @@ export function registerIndexStatusTools(server: McpServer) {
       if (bucket) qs.set("bucket", bucket);
       if (contentType) qs.set("contentType", contentType);
       if (url) qs.set("url", url);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/index-status?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/index-status${apiQuery(qs)}`);
       const result = shapeIndexStatusList(data, limit, offset);
       result.dashboardUrl = brandDashboardUrl(id, "search_performance");
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -140,9 +141,9 @@ export function registerIndexStatusTools(server: McpServer) {
     },
     async ({ url, brandId }) => {
       const id = requireBrandId(brandId);
-      const base = `/api/agent/v1/brands/${id}/search-performance/index-status`;
+      const base = apiPath`/api/agent/v1/brands/${id}/search-performance/index-status`;
       try {
-        const data = await api.post<unknown>(`${base}/check`, { url });
+        const data = await api.post<unknown>(apiPath`${apiRaw(base)}/check`, { url });
         const row = asObj(asObj(data).row);
         const result = { ...shapeIndexRow(row), dashboardUrl: brandDashboardUrl(id, "search_performance") };
         return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -152,7 +153,7 @@ export function registerIndexStatusTools(server: McpServer) {
         if (err.status === 429) {
           // The client's error envelope drops the body's `resetsAt`; the list summary carries the same value.
           try {
-            const list = asObj(await api.get<unknown>(`${base}?limit=1`));
+            const list = asObj(await api.get<unknown>(apiPath`${apiRaw(base)}?limit=1`));
             resetsAt = str(asObj(asObj(list.summary).quota).resetsAt);
           } catch {
             // fall back to the generic "midnight Pacific" wording

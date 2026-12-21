@@ -19,7 +19,7 @@ export interface IntrospectionResult {
   exp: number;
 }
 
-interface CacheEntry {
+export interface CacheEntry {
   result: IntrospectionResult;
   cachedAt: number;
 }
@@ -38,7 +38,34 @@ interface IntrospectionResponse {
 
 const CACHE_TTL_MS = 45_000;
 
+/** Upper bound on cached introspections; a cache miss only costs one introspection call. */
+export const MAX_CACHE_ENTRIES = 5000;
+
 const cache = new Map<string, CacheEntry>();
+
+/** Inserts into the cache, dropping expired entries and then the oldest ones past the bound. */
+export function cacheSet(hash: string, entry: CacheEntry, max = MAX_CACHE_ENTRIES): void {
+  cache.delete(hash); // re-insert so a refreshed entry counts as newest
+  if (cache.size >= max) {
+    for (const [k, v] of cache) {
+      if (isExpired(v)) cache.delete(k);
+    }
+  }
+  while (cache.size >= max) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(hash, entry);
+}
+
+/** Test hooks. */
+export function _cacheSizeForTest(): number {
+  return cache.size;
+}
+export function _clearCacheForTest(): void {
+  cache.clear();
+}
 
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -148,6 +175,6 @@ export async function introspectToken(token: string): Promise<IntrospectionResul
     exp: data.exp ?? Number.POSITIVE_INFINITY,
   };
 
-  cache.set(hash, { result, cachedAt: Date.now() });
+  cacheSet(hash, { result, cachedAt: Date.now() });
   return result;
 }

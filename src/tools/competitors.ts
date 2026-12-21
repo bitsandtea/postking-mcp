@@ -5,6 +5,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
 import { etaFor } from "../etas.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Competitors intelligence tools.
@@ -91,7 +92,7 @@ export function registerCompetitorTools(server: McpServer) {
     { detail: detailParam("short"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/competitors`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/competitors`);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const items = Array.isArray(raw.items)
         ? (raw.items as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
@@ -142,7 +143,7 @@ export function registerCompetitorTools(server: McpServer) {
     },
     async ({ domains, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/competitors`, { domains });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/competitors`, { domains });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -168,7 +169,7 @@ export function registerCompetitorTools(server: McpServer) {
       const body: Record<string, unknown> = {};
       if (excludeFromSeoPull !== undefined) body.excludeFromSeoPull = excludeFromSeoPull;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/${competitorId}`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/${competitorId}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
@@ -189,7 +190,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ competitorId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/${competitorId}`
+        apiPath`/api/agent/v1/brands/${id}/competitors/${competitorId}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
     }
@@ -219,7 +220,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandCompetitorIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/analyze`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/analyze`,
         { brandCompetitorIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -241,7 +242,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/refresh-all`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/refresh-all`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -259,7 +260,7 @@ export function registerCompetitorTools(server: McpServer) {
     { detail: detailParam("full"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/competitors/comparison`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/competitors/comparison`);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const comparison = raw.comparison != null && typeof raw.comparison === "object"
         ? (raw.comparison as Record<string, unknown>)
@@ -288,7 +289,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/comparison/recompute`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/comparison/recompute`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
@@ -306,7 +307,7 @@ export function registerCompetitorTools(server: McpServer) {
     { detail: detailParam("full"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/competitors/overview`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/competitors/overview`);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const overview = raw.overview != null && typeof raw.overview === "object"
         ? (raw.overview as Record<string, unknown>)
@@ -341,7 +342,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/overview`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/overview`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -359,7 +360,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/comparison/sources`
+        apiPath`/api/agent/v1/brands/${id}/competitors/comparison/sources`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
@@ -378,7 +379,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/probe`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/probe`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -397,7 +398,7 @@ export function registerCompetitorTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/probe`
+        apiPath`/api/agent/v1/brands/${id}/competitors/probe`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
@@ -430,7 +431,7 @@ export function registerCompetitorTools(server: McpServer) {
       const body: Record<string, unknown> = { domain, classification };
       if (name !== undefined) body.name = name;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/competitors/probe/classify`,
+        apiPath`/api/agent/v1/brands/${id}/competitors/probe/classify`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };

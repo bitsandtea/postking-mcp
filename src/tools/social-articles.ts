@@ -5,6 +5,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
 import { languageParam } from "../languages.js";
 import { compactRewriteReport, MEDIUM_EDITOR_URL, MEDIUM_STEPS, registerMediumArticleTools } from "./medium-articles.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -144,7 +145,7 @@ export function registerSocialArticleTools(server: McpServer) {
     },
     async ({ brandId, ...body }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/social-articles`, body);
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/social-articles`, body);
       const article = data?.article ?? null;
       return {
         content: [{
@@ -175,7 +176,7 @@ export function registerSocialArticleTools(server: McpServer) {
     },
     async ({ articleId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/social-articles/${articleId}`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/${articleId}`);
       const article = asRecord(data?.article ?? data);
       const ready = article.status !== "generating" && article.status !== "failed";
       return {
@@ -219,7 +220,7 @@ export function registerSocialArticleTools(server: McpServer) {
       if (status) qs.set("status", status);
       if (sourceBlogArticleId) qs.set("sourceBlogArticleId", sourceBlogArticleId);
       const q = qs.toString();
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/social-articles${q ? `?${q}` : ""}`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/social-articles${apiQuery(q)}`);
       const rows = (Array.isArray(data?.articles) ? data.articles : []) as Record<string, unknown>[];
       return { content: [{ type: "text" as const, text: JSON.stringify({ articles: projectList(detail, rows, listProj), count: rows.length, ...(typeof data?.metricsNote === "string" ? { metricsNote: data.metricsNote } : {}) }) }] };
     }
@@ -254,7 +255,7 @@ export function registerSocialArticleTools(server: McpServer) {
     },
     async ({ articleId, brandId, ...patch }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/social-articles/${articleId}`, patch);
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/${articleId}`, patch);
       const article = asRecord(data?.article ?? data);
       return { content: [{ type: "text" as const, text: JSON.stringify({ article: { id: article.id, platform: article.platform, title: article.title, status: article.status, publishedUrl: article.publishedUrl ?? null, wordCount: article.wordCount, ...(article.platform === "medium" ? { rewriteReport: compactRewriteReport(article.rewriteReport) } : {}) }, updated: true }, null, 2) }] };
     }

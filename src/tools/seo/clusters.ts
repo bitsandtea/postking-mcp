@@ -6,6 +6,7 @@ import { requireBrandId } from "../../state.js";
 import { detailParam, truncate, projectList, type Projector } from "../../detail.js";
 import { etaFor } from "../../etas.js";
 import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../../languages.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — cluster generation, review, and manual cluster creation.
@@ -134,7 +135,7 @@ export function registerSeoClusterTools(server: McpServer) {
       if (languageCode !== undefined) body.languageCode = languageCode;
       try {
         const data = await api.post<unknown>(
-          `/api/agent/v1/brands/${id}/seo/clusters/generate`,
+          apiPath`/api/agent/v1/brands/${id}/seo/clusters/generate`,
           body
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -191,7 +192,7 @@ export function registerSeoClusterTools(server: McpServer) {
       if (languageCode !== undefined) body.languageCode = languageCode;
       try {
         const data = await api.post<Record<string, unknown>>(
-          `/api/agent/v1/brands/${id}/seo/clusters`,
+          apiPath`/api/agent/v1/brands/${id}/seo/clusters`,
           body
         );
         const cluster = data.cluster != null && typeof data.cluster === "object"
@@ -266,7 +267,7 @@ export function registerSeoClusterTools(server: McpServer) {
       if (contentMix !== undefined) body.contentMix = contentMix;
       if (briefAssignments !== undefined) body.briefAssignments = briefAssignments;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -289,7 +290,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, sourceClusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/merge`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/merge`,
         { sourceClusterId }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -312,7 +313,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}`
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -356,7 +357,7 @@ export function registerSeoClusterTools(server: McpServer) {
       if (language !== undefined) params.set("language", language);
       const qs = params.toString();
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters${qs ? `?${qs}` : ""}`
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters${apiQuery(qs)}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rawClusters = Array.isArray(raw.clusters) ? raw.clusters : [];
@@ -390,7 +391,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/bulk-approve`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/bulk-approve`,
         { clusterIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -413,7 +414,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/approve`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/approve`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -431,7 +432,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/reject`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/reject`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -452,7 +453,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/bulk-reject`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/bulk-reject`,
         { clusterIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -470,7 +471,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/unapprove`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/unapprove`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -488,7 +489,7 @@ export function registerSeoClusterTools(server: McpServer) {
     async ({ clusterId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/restore`,
+        apiPath`/api/agent/v1/brands/${id}/seo/clusters/${clusterId}/restore`,
         {}
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };

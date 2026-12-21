@@ -4,10 +4,13 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import { api } from "../client.js";
-import { getTransport } from "../config.js";
+import { getTransport, getUserId } from "../config.js";
 import { requireBrandId } from "../state.js";
 import { classifyDirectUpload, oversizeBase64Message, uploadDirect } from "../assetUpload.js";
+import { UploadLimitError, UploadRegistry, type UploadEntry } from "../uploadRegistry.js";
+import { resolveUploadPath } from "../localFile.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -18,12 +21,9 @@ const brandOpt = z.string().optional().describe("Brand ID (defaults to active br
 // no such limit, so we buffer chunks in memory here, reassemble the full
 // base64 string, and make one existing-shape call to PostKing — identical to
 // what `upload_asset` already does.
-const UPLOAD_TTL_MS = 10 * 60 * 1000; // 10 minutes
-// 70M chars of base64 ≈ 52MB of file: enough for the 50MB document cap. Videos
-// (up to 500MB) are far beyond this and must use upload_asset with filePath.
-const MAX_BUFFERED_BASE64_CHARS = 70 * 1024 * 1024;
+// Caps (per user and global) and idle expiry live in UploadRegistry.
 
-interface PendingUpload {
+interface PendingUpload extends UploadEntry {
   fileName?: string;
   mimeType?: string;
   name?: string;
@@ -32,21 +32,21 @@ interface PendingUpload {
   brandId?: string;
   expectedSize?: number;
   expectedSha256?: string;
-  chunks: Map<number, string>;
-  createdAt: number;
-  totalBufferedBytes: number;
+  /** True while upload_asset_finish is running, so a concurrent finish fails fast. */
+  finishing?: boolean;
 }
 
-const uploads = new Map<string, PendingUpload>();
+const uploads = new UploadRegistry<PendingUpload>();
+uploads.startSweeper();
 
-function evictStaleUploads() {
-  const now = Date.now();
-  for (const [uploadId, entry] of uploads) {
-    if (now - entry.createdAt > UPLOAD_TTL_MS) {
-      uploads.delete(uploadId);
-    }
-  }
+/** Uploads belong to the authenticated user (HTTP) or to the local user (stdio). */
+function uploadOwner(): string {
+  return getUserId() ?? "local";
 }
+
+const unknownUpload = (uploadId: string) => ({
+  content: [{ type: "text" as const, text: `Unknown or expired uploadId ${uploadId}. Call upload_asset_begin first.` }],
+});
 
 // Checks decoded file bytes against known image magic numbers. Returns a
 // human-readable mismatch message if `mimeType` is a known image type and the
@@ -150,8 +150,8 @@ export function registerVisualTools(server: McpServer) {
       if (search) params.set("search", search);
       if (limit) params.set("limit", String(limit));
       if (offset) params.set("offset", String(offset));
-      const qs = params.toString() ? `?${params}` : "";
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/assets${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/assets${qs}`);
       const rawAssets = (data?.assets ?? []) as Record<string, unknown>[];
       const result = { count: rawAssets.length, detail, assets: projectList(detail, rawAssets, assetProjector) };
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -169,7 +169,7 @@ export function registerVisualTools(server: McpServer) {
     },
     async ({ assetId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/assets/${assetId}`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/assets/${assetId}`);
       const a = (data?.asset ?? data) as Record<string, unknown>;
       const result = project(detail, a, assetProjector);
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -236,9 +236,13 @@ export function registerVisualTools(server: McpServer) {
       let sha256: string;
 
       if (filePath) {
+        const allowed = await resolveUploadPath(filePath);
+        if (!allowed.ok) {
+          return { content: [{ type: "text" as const, text: allowed.message }], isError: true };
+        }
         let buffer: Buffer;
         try {
-          buffer = await readFile(filePath);
+          buffer = await readFile(allowed.realPath);
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           return {
@@ -288,7 +292,7 @@ export function registerVisualTools(server: McpServer) {
       const tooBig = oversizeBase64Message(fileSize);
       if (tooBig) return { content: [{ type: "text" as const, text: tooBig }] };
 
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/assets`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/assets`, {
         fileBase64: resolvedFileBase64,
         fileName: resolvedFileName,
         name,
@@ -313,32 +317,37 @@ export function registerVisualTools(server: McpServer) {
       "Limits: images/other files 10MB; documents (pdf, doc, docx, txt) up to ~50MB are forwarded directly to storage at finish. Videos (up to 500MB) are too large to chunk — use upload_asset with filePath instead.",
     ].join(" "),
     {
-      fileName: z.string().describe("Original file name including extension, e.g. 'logo.png'."),
+      fileName: z.string().max(300).describe("Original file name including extension, e.g. 'logo.png'."),
       fileSize: z.number().optional().describe("Raw decoded byte length of the original file. Recommended — enables truncation/corruption detection at finish time."),
       sha256: z.string().optional().describe("Sha256 hex digest of the original file's decoded bytes. Recommended — enables end-to-end integrity verification at finish time."),
       mimeType: z.string().optional().describe("MIME type of the file, e.g. 'image/png'"),
-      name: z.string().optional().describe("Display name for the asset"),
-      description: z.string().optional(),
-      tags: z.array(z.string()).optional().describe("Tags to apply, e.g. ['logo', 'brand']"),
+      name: z.string().max(300).optional().describe("Display name for the asset"),
+      description: z.string().max(4000).optional(),
+      tags: z.array(z.string().max(100)).max(50).optional().describe("Tags to apply, e.g. ['logo', 'brand']"),
       brandId: brandOpt,
     },
     async ({ fileName, fileSize, sha256, mimeType, name, description, tags, brandId }) => {
-      evictStaleUploads();
       const id = requireBrandId(brandId);
       const uploadId = randomUUID();
-      uploads.set(uploadId, {
-        fileName,
-        mimeType,
-        name,
-        description,
-        tags,
-        brandId: id,
-        expectedSize: fileSize,
-        expectedSha256: sha256,
-        chunks: new Map(),
-        createdAt: Date.now(),
-        totalBufferedBytes: 0,
-      });
+      try {
+        uploads.add(uploadId, {
+          fileName,
+          mimeType,
+          name,
+          description,
+          tags,
+          brandId: id,
+          expectedSize: fileSize,
+          expectedSha256: sha256,
+          chunks: new Map(),
+          owner: uploadOwner(),
+          lastActivity: Date.now(),
+          totalBufferedBytes: 0,
+        });
+      } catch (err) {
+        if (err instanceof UploadLimitError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
+        throw err;
+      }
       const recommendedChunkChars = 16000;
       const result = {
         uploadId,
@@ -359,22 +368,15 @@ export function registerVisualTools(server: McpServer) {
       fileBase64Chunk: z.string().describe("A slice of the full base64 string for this chunk"),
     },
     async ({ uploadId, index, fileBase64Chunk }) => {
-      const entry = uploads.get(uploadId);
-      if (!entry) {
-        return {
-          content: [{ type: "text" as const, text: `Unknown or expired uploadId ${uploadId}. Call upload_asset_begin first.` }],
-        };
-      }
+      const entry = uploads.get(uploadId, uploadOwner());
+      if (!entry) return unknownUpload(uploadId);
 
-      entry.totalBufferedBytes += fileBase64Chunk.length;
-      if (entry.totalBufferedBytes > MAX_BUFFERED_BASE64_CHARS) {
-        uploads.delete(uploadId);
-        return {
-          content: [{ type: "text" as const, text: `File is too large for chunked upload (exceeds ${MAX_BUFFERED_BASE64_CHARS} base64 characters). The upload has been aborted; try a smaller file.` }],
-        };
+      try {
+        uploads.setChunk(uploadId, entry, index, fileBase64Chunk);
+      } catch (err) {
+        if (err instanceof UploadLimitError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
+        throw err;
       }
-
-      entry.chunks.set(index, fileBase64Chunk);
       const result = {
         uploadId,
         received: entry.chunks.size,
@@ -390,13 +392,13 @@ export function registerVisualTools(server: McpServer) {
     "Finalize a chunked asset upload: reassembles the buffered chunks, verifies integrity, and uploads the asset to the brand library. Returns the new asset ID and URL.",
     { uploadId: z.string().describe("Upload ID returned by upload_asset_begin") },
     async ({ uploadId }) => {
-      const entry = uploads.get(uploadId);
-      if (!entry) {
-        return {
-          content: [{ type: "text" as const, text: `Unknown or expired uploadId ${uploadId}. Call upload_asset_begin first.` }],
-        };
+      const entry = uploads.get(uploadId, uploadOwner());
+      if (!entry) return unknownUpload(uploadId);
+      if (entry.finishing) {
+        return { content: [{ type: "text" as const, text: "This upload is already being finished. Wait for that call to return instead of calling upload_asset_finish again." }], isError: true };
       }
-
+      entry.finishing = true;
+      try {
       const total = entry.chunks.size;
       const missing: number[] = [];
       for (let i = 0; i < total; i++) {
@@ -477,7 +479,7 @@ export function registerVisualTools(server: McpServer) {
         return { content: [{ type: "text" as const, text: tooBig }] };
       }
 
-      const data = await api.post<any>(`/api/agent/v1/brands/${entry.brandId}/assets`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${entry.brandId as string}/assets`, {
         fileBase64: full,
         fileName: entry.fileName,
         name: entry.name,
@@ -490,6 +492,10 @@ export function registerVisualTools(server: McpServer) {
       uploads.delete(uploadId);
       const a = data?.asset ?? data;
       return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
+      } finally {
+        // Deleted uploads are gone; an upload kept after a retryable failure can be finished again.
+        entry.finishing = false;
+      }
     }
   );
 
@@ -499,7 +505,7 @@ export function registerVisualTools(server: McpServer) {
     "Cancel a chunked asset upload in progress and discard any buffered chunks.",
     { uploadId: z.string().describe("Upload ID returned by upload_asset_begin") },
     async ({ uploadId }) => {
-      const found = uploads.delete(uploadId);
+      const found = uploads.delete(uploadId, uploadOwner());
       return {
         content: [
           {
@@ -528,7 +534,7 @@ export function registerVisualTools(server: McpServer) {
     async ({ url, name, description, tags, type, thumbnailUrl, assetType, brandId }) => {
       const id = requireBrandId(brandId);
       const resolvedTags = assetType ? Array.from(new Set([...(tags ?? []), assetType])) : tags;
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/assets`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/assets`, {
         url,
         name,
         description,
@@ -552,7 +558,7 @@ export function registerVisualTools(server: McpServer) {
     },
     async ({ urls, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/assets/import-urls`, { urls });
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/assets/import-urls`, { urls });
       const dataRec = data as Record<string, unknown>;
       const result = {
         imported: dataRec.imported ?? 0,
@@ -600,7 +606,7 @@ export function registerVisualTools(server: McpServer) {
           content: [{ type: "text" as const, text: "Provide at least one of addTags or removeTags." }],
         };
       }
-      const existing = await api.get<any>(`/api/agent/v1/brands/${id}/assets/${assetId}`);
+      const existing = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/assets/${assetId}`);
       const existingAsset = existing?.asset ?? existing;
       const currentTags = ((existingAsset?.tags ?? []) as string[]).slice();
       const removeSet = new Set(removeTags ?? []);
@@ -608,7 +614,7 @@ export function registerVisualTools(server: McpServer) {
       for (const t of addTags ?? []) {
         if (!nextTags.includes(t)) nextTags.push(t);
       }
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/assets/${assetId}`, { tags: nextTags });
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/assets/${assetId}`, { tags: nextTags });
       const a = data?.asset ?? data;
       return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
     }
@@ -640,7 +646,7 @@ export function registerVisualTools(server: McpServer) {
       if (name !== undefined) body.name = name;
       if (description !== undefined) body.description = description;
       if (isActive !== undefined) body.isActive = isActive;
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/assets/${assetId}`, body);
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/assets/${assetId}`, body);
       const a = data?.asset ?? data;
       return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
     }
@@ -658,7 +664,7 @@ export function registerVisualTools(server: McpServer) {
     },
     async ({ assetId, hard, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/assets/${assetId}${hard ? "?hard=true" : ""}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/assets/${assetId}${apiQuery(hard ? new URLSearchParams({ hard: "true" }) : undefined)}`);
       return {
         content: [{ type: "text" as const, text: hard ? `Asset ${assetId} deleted and its file removed from storage.` : `Asset ${assetId} removed from library (soft-deleted; file kept).` }],
       };
@@ -672,7 +678,7 @@ export function registerVisualTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/assets/tags`);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/assets/tags`);
       const tags: string[] = data?.tags ?? [];
       return { content: [{ type: "text" as const, text: JSON.stringify(tags, null, 2) }] };
     }
@@ -694,7 +700,7 @@ export function registerVisualTools(server: McpServer) {
       if (type) params.set("type", type);
       if (limit) params.set("limit", String(limit));
       const data = await api.get<any>(
-        `/api/agent/v1/brands/${id}/assets/suggestions?${params}`
+        apiPath`/api/agent/v1/brands/${id}/assets/suggestions${apiQuery(params)}`
       );
       const suggestions = (data?.suggestions ?? data?.assets ?? []).map(slimAsset);
       return { content: [{ type: "text" as const, text: JSON.stringify(suggestions, null, 2) }] };
@@ -720,7 +726,7 @@ export function registerVisualTools(server: McpServer) {
       const body: Record<string, unknown> = { query };
       if (platform) body.medium = platform;
       const data = await api.post<any>(
-        `/api/agent/v1/brands/${id}/assets/search-stock`,
+        apiPath`/api/agent/v1/brands/${id}/assets/search-stock`,
         body
       );
       const rawResults = (data?.results ?? data?.photos ?? []) as Record<string, unknown>[];

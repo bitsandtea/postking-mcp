@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { mediumSendUrl } from "../links.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -71,7 +72,7 @@ export function registerMediumArticleTools(server: McpServer) {
     },
     async ({ brandId, ...rest }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/social-articles/medium`, { ...rest, version: "rewrite" });
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/medium`, { ...rest, version: "rewrite" });
       const article = data?.article ?? null;
       return text({
         articleId: article?.id ?? null,
@@ -104,10 +105,10 @@ export function registerMediumArticleTools(server: McpServer) {
       let article: Row;
 
       if (sourceBlogArticleId && (version ?? "rewrite") === "as_is") {
-        const data = await api.post<any>(`/api/agent/v1/brands/${id}/social-articles/medium`, { sourceBlogArticleId, version: "as_is" });
+        const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/medium`, { sourceBlogArticleId, version: "as_is" });
         article = asRecord(data?.article ?? data);
       } else if (sourceBlogArticleId) {
-        const data = await api.get<any>(`/api/agent/v1/brands/${id}/social-articles?platform=medium&sourceBlogArticleId=${encodeURIComponent(sourceBlogArticleId)}`);
+        const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/social-articles?platform=medium&sourceBlogArticleId=${sourceBlogArticleId}`);
         const rows = (Array.isArray(data?.articles) ? data.articles : []).map(asRecord);
         const rewrites = newestFirst(rows.filter((r: Row) => asRecord(r.rewriteReport).version === "rewrite" && (r.status === "draft" || r.status === "ready")));
         if (!rewrites.length) {
@@ -118,18 +119,19 @@ export function registerMediumArticleTools(server: McpServer) {
         }
         article = rewrites[0];
         if (article.status !== "ready") {
-          const patched = await api.patch<any>(`/api/agent/v1/brands/${id}/social-articles/${article.id}`, { status: "ready" });
+          const patched = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/${String(article.id ?? "")}`, { status: "ready" });
           article = asRecord(patched?.article ?? patched);
         }
       } else {
-        const patched = await api.patch<any>(`/api/agent/v1/brands/${id}/social-articles/${articleId}`, { status: "ready" });
+        if (!articleId) throw new Error("Provide articleId (or sourceBlogArticleId).");
+        const patched = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/${articleId}`, { status: "ready" });
         article = asRecord(patched?.article ?? patched);
       }
 
       const warnings: string[] = [];
       const idOfArticle = String(article.id ?? articleId ?? "");
       try {
-        const payload = asRecord(await api.get<any>(`/api/agent/v1/brands/${id}/social-articles/${idOfArticle}/medium-draft`));
+        const payload = asRecord(await api.get<any>(apiPath`/api/agent/v1/brands/${id}/social-articles/${idOfArticle}/medium-draft`));
         if (payload.liveUrl == null) {
           warnings.push("The blog article is not published yet, so the Medium draft cannot link back to it (no canonical link). It can still be sent. Tell the user.");
         }

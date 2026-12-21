@@ -6,6 +6,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, project, truncate, type Projector } from "../detail.js";
 import { derivedJobFields } from "./jobs.js";
 import { languageParam } from "../languages.js";
+import { apiPath } from "../apiPath.js";
 
 const textProjector: Projector<Record<string, unknown>> = {
   short: (result) => ({ status: "completed", wordCount: result.wordCount }),
@@ -65,7 +66,7 @@ export function registerTextTools(server: McpServer) {
       }
 
       const created = await api.post<{ operationId: string; status?: string }>(
-        `/api/agent/v1/brands/${id}/text/generate`,
+        apiPath`/api/agent/v1/brands/${id}/text/generate`,
         {
           mode,
           prompt,
@@ -90,7 +91,7 @@ export function registerTextTools(server: McpServer) {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         await new Promise<void>((r) => setTimeout(r, config.pollIntervalMs));
         op = await api.get<Record<string, unknown>>(
-          `/api/agent/v1/brands/${id}/operations/${operationId}`
+          apiPath`/api/agent/v1/brands/${id}/operations/${operationId}`
         );
         const { done, summary } = derivedJobFields(op);
         if (done) {

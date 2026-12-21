@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Agent updates (feature 190): change requests a PostKing admin pasted for a brand
@@ -34,9 +35,9 @@ export function registerAgentUpdateTools(server: McpServer) {
     },
     async ({ status, limit, brandId }) => {
       const id = requireBrandId(brandId);
-      const parts = [`status=${status}`];
-      if (limit !== undefined) parts.push(`limit=${limit}`);
-      const data = await api.get<{ updates?: unknown[] }>(`/api/agent/v1/brands/${id}/agent-updates?${parts.join("&")}`);
+      const query = new URLSearchParams({ status });
+      if (limit !== undefined) query.set("limit", String(limit));
+      const data = await api.get<{ updates?: unknown[] }>(apiPath`/api/agent/v1/brands/${id}/agent-updates${apiQuery(query)}`);
       const updates = data?.updates ?? [];
       return json({ count: updates.length, updates });
     }
@@ -54,7 +55,7 @@ export function registerAgentUpdateTools(server: McpServer) {
       id: z.string().min(1).describe("Update id from agent_updates_list."),
     },
     async ({ id }) => {
-      const data = await api.get<{ update?: unknown }>(`/api/agent/v1/agent-updates/${encodeURIComponent(id)}`);
+      const data = await api.get<{ update?: unknown }>(apiPath`/api/agent/v1/agent-updates/${id}`);
       return json({ update: data?.update ?? null });
     }
   );
@@ -72,7 +73,7 @@ export function registerAgentUpdateTools(server: McpServer) {
       reply: z.string().trim().min(1).max(20000).describe("Your report: what was applied, skipped or refused and why, how it was checked, any question. No secrets."),
     },
     async ({ id, reply }) => {
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/agent-updates/${encodeURIComponent(id)}/replies`, { reply });
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/agent-updates/${id}/replies`, { reply });
       return json({ stored: true, ...(data ?? {}) });
     }
   );

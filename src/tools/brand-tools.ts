@@ -6,6 +6,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
 import { etaFor } from "../etas.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Brand Tools — a "tool page" is a form PostKing renders at
@@ -243,8 +244,8 @@ export function registerBrandToolsTools(server: McpServer) {
       const qs = new URLSearchParams();
       qs.set("limit", String(limit));
       if (cursor) qs.set("cursor", cursor);
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/tools${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/tools${suffix}`);
       const rows = asRows(data);
       const sliced = rows.slice(0, limit);
       const truncated = sliced.length < rows.length;
@@ -278,7 +279,7 @@ export function registerBrandToolsTools(server: McpServer) {
     },
     async ({ toolId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}`);
       const row = asObj(data);
       return { content: [{ type: "text" as const, text: JSON.stringify(project(detail, row, toolProj)) }] };
     }
@@ -380,7 +381,7 @@ export function registerBrandToolsTools(server: McpServer) {
       if (layoutConfig !== undefined) body.layoutConfig = layoutConfig;
       if (failureMessage !== undefined) body.failureMessage = failureMessage;
       if (usageCountStart !== undefined) body.usageCountStart = usageCountStart;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/tools`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/tools`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -413,7 +414,7 @@ export function registerBrandToolsTools(server: McpServer) {
       if (endpointMethod !== undefined) body.endpointMethod = endpointMethod;
       if (apiKey !== undefined) body.apiKey = apiKey;
       if (pastedSampleOutput !== undefined) body.pastedSampleOutput = pastedSampleOutput;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/tools/generate`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/generate`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -518,7 +519,7 @@ export function registerBrandToolsTools(server: McpServer) {
       if (layoutConfig !== undefined) body.layoutConfig = layoutConfig;
       if (failureMessage !== undefined) body.failureMessage = failureMessage;
       if (usageCountStart !== undefined) body.usageCountStart = usageCountStart;
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}`, body);
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -538,7 +539,7 @@ export function registerBrandToolsTools(server: McpServer) {
     },
     async ({ toolId, isPublished, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}/publish`, { isPublished });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}/publish`, { isPublished });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -553,7 +554,7 @@ export function registerBrandToolsTools(server: McpServer) {
     },
     async ({ toolId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}`);
+      const data = await api.delete<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
     }
   );
@@ -578,7 +579,7 @@ export function registerBrandToolsTools(server: McpServer) {
       const body: Record<string, unknown> = {};
       if (sampleResponse !== undefined) body.sampleResponse = sampleResponse;
       if (sampleInputs !== undefined) body.sampleInputs = sampleInputs;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}/preview`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}/preview`, body);
       const raw = asObj(data);
       const html = typeof raw.html === "string" ? raw.html : "";
       const htmlTruncated = html.length > 4000;
@@ -616,8 +617,8 @@ export function registerBrandToolsTools(server: McpServer) {
       const qs = new URLSearchParams();
       qs.set("page", String(page));
       qs.set("limit", String(limit));
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}/runs${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}/runs${suffix}`);
       const raw = asObj(data);
       const rows = asRows(raw.runs);
       const total = typeof raw.total === "number" ? raw.total : rows.length;
@@ -659,8 +660,8 @@ export function registerBrandToolsTools(server: McpServer) {
       const qs = new URLSearchParams();
       qs.set("limit", String(limit));
       if (cursor) qs.set("cursor", cursor);
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/tools/${toolId}/leads${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/tools/${toolId}/leads${suffix}`);
       const raw = asObj(data);
       const rows = asRows(raw.leads);
       const nextCursor = typeof raw.nextCursor === "string" ? raw.nextCursor : null;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, type Detail, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Brand website links — the brand's OFFICIAL profiles and listings (LinkedIn,
@@ -55,7 +56,7 @@ export function registerWebsiteLinksTools(server: McpServer) {
     { detail: detailParam("medium"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<LinksResponse>(`/api/agent/v1/brands/${id}/website-links`);
+      const data = await api.get<LinksResponse>(apiPath`/api/agent/v1/brands/${id}/website-links`);
       const out = detail === "full" ? data : shape(data, detail);
       return { content: [{ type: "text" as const, text: JSON.stringify({ brandId: id, ...out }) }] };
     }
@@ -84,7 +85,7 @@ export function registerWebsiteLinksTools(server: McpServer) {
       if (add !== undefined) body.add = add;
       if (remove !== undefined) body.remove = remove;
       if (replace !== undefined) body.replace = replace;
-      const data = await api.patch<LinksResponse>(`/api/agent/v1/brands/${id}/website-links`, body);
+      const data = await api.patch<LinksResponse>(apiPath`/api/agent/v1/brands/${id}/website-links`, body);
       const out = detail === "full" ? data : shape(data, detail);
       return { content: [{ type: "text" as const, text: JSON.stringify({ brandId: id, ...out }) }] };
     }
@@ -105,7 +106,7 @@ export function registerWebsiteLinksTools(server: McpServer) {
         added?: string[];
         alreadyPresent?: string[];
         pagesScanned?: number;
-      }>(`/api/agent/v1/brands/${id}/website-links/enrich`, {});
+      }>(apiPath`/api/agent/v1/brands/${id}/website-links/enrich`, {});
       const out =
         detail === "full"
           ? data

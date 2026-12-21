@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiPath, apiQuery, apiRaw, type ApiPath } from "./apiPath.js";
 
 /** Shared zod pieces + response formatting for feature 163 (redirects + indexing control). */
 
@@ -67,8 +68,8 @@ export function redirectNote(data: unknown): string {
 }
 
 /** Append `?redirectTo=` to a DELETE path when set. */
-export function withRedirectTo(path: string, redirectTo?: string): string {
-  return redirectTo ? `${path}${path.includes("?") ? "&" : "?"}redirectTo=${encodeURIComponent(redirectTo)}` : path;
+export function withRedirectTo(path: ApiPath, redirectTo?: string): ApiPath {
+  return redirectTo ? apiPath`${apiRaw(path)}${apiQuery(new URLSearchParams({ redirectTo }))}` : path;
 }
 
 /** Surface a top-level `warnings` string/array from an API response, if present. */

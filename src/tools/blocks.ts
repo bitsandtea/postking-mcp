@@ -54,6 +54,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam, projectList, pick, type Projector } from "../detail.js";
 import { toUrlSegment } from "../sidePageSlug.js";
 import { jsonValue } from "../jsonValue.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -152,7 +153,7 @@ export function registerBlockTools(server: McpServer) {
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/brands/${id}/block-types`
+        apiPath`/api/agent/v1/brands/${id}/block-types`
       );
       const entries: BlockTypeCatalogEntry[] = Array.isArray(raw["blockTypes"])
         ? (raw["blockTypes"] as BlockTypeCatalogEntry[])
@@ -208,7 +209,7 @@ export function registerBlockTools(server: McpServer) {
       if (position !== undefined) body.position = position;
       try {
         const data = await api.post<Record<string, unknown>>(
-          `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks`,
+          apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks`,
           body
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -254,7 +255,7 @@ export function registerBlockTools(server: McpServer) {
       if (props !== undefined) body.props = coerceJsonValue(props);
       try {
         const data = await api.patch<Record<string, unknown>>(
-          `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/${blockId}`,
+          apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/${blockId}`,
           body
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -290,7 +291,7 @@ export function registerBlockTools(server: McpServer) {
     async ({ slug, sideKey, blockId }) => {
       try {
         const data = await api.delete<Record<string, unknown>>(
-          `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/${blockId}`
+          apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/${blockId}`
         );
         return {
           content: [
@@ -341,7 +342,7 @@ export function registerBlockTools(server: McpServer) {
     async ({ slug, sideKey, blockIds }) => {
       try {
         const data = await api.put<Record<string, unknown>>(
-          `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/order`,
+          apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/blocks/order`,
           { orderedBlockIds: blockIds }
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerKeyTools(server: McpServer) {
   // ── List API keys ─────────────────────────────────────────────────────────
@@ -11,7 +12,7 @@ export function registerKeyTools(server: McpServer) {
     "List all API keys on the account. Shows prefix, scope, and revocation status. Does NOT show raw tokens. Lists default short; pass detail=medium/full for more fields.",
     { detail: detailParam("short") },
     async ({ detail }) => {
-      const data = await api.get<any>("/api/agent/v1/keys");
+      const data = await api.get<any>(apiPath`/api/agent/v1/keys`);
       const raw = data?.keys ?? [];
       const proj: Projector<unknown> = {
         short: (k) => ({
@@ -46,7 +47,7 @@ export function registerKeyTools(server: McpServer) {
       scope: z.enum(["write", "read"]).optional().default("write").describe("Permission scope"),
     },
     async ({ name, scope }) => {
-      const data = await api.post<any>("/api/agent/v1/keys", {
+      const data = await api.post<any>(apiPath`/api/agent/v1/keys`, {
         name,
         clientName: name,
         scope,
@@ -83,7 +84,7 @@ export function registerKeyTools(server: McpServer) {
       confirm: z.literal(true).describe("Must be true to confirm revocation"),
     },
     async ({ keyId }) => {
-      await api.delete(`/api/agent/v1/keys/${keyId}`);
+      await api.delete(apiPath`/api/agent/v1/keys/${keyId}`);
       return {
         content: [{ type: "text" as const, text: `API key ${keyId} revoked.` }],
       };

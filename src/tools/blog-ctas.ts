@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { ctaRelParam } from "../redirect-shared.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Per-CTA tools for a blog article's `ctas[]` list (feature 106 Workstream C
@@ -54,7 +55,7 @@ export const blogCtaEntryShape = z
   .strict();
 
 async function fetchArticle(id: string, articleId: string): Promise<Record<string, unknown>> {
-  const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/blogs/${articleId}`);
+  const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`);
   return ((data as any)?.blog ?? (data as any)?.article ?? data) as Record<string, unknown>;
 }
 
@@ -247,7 +248,7 @@ export function registerBlogCtaTools(server: McpServer) {
       const newCtas = [...ctas];
       newCtas[idx] = entry;
 
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: newCtas });
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: newCtas });
       const article = (data?.blog ?? data?.article ?? data) as Record<string, unknown>;
       const resultCtas = getCtas(article);
       return {
@@ -306,7 +307,7 @@ export function registerBlogCtaTools(server: McpServer) {
       };
 
       const newCtas = [...ctas, newEntry];
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: newCtas });
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: newCtas });
       const article = (data?.blog ?? data?.article ?? data) as Record<string, unknown>;
       const resultCtas = getCtas(article);
       return {
@@ -341,7 +342,7 @@ export function registerBlogCtaTools(server: McpServer) {
       if (idx === -1) throw notFoundError(articleId, ctaId, ctas);
 
       const remaining = ctas.filter((c) => c.id !== ctaId);
-      const data = await api.patch<any>(`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: remaining });
+      const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}`, { ctas: remaining });
       const article = (data?.blog ?? data?.article ?? data) as Record<string, unknown>;
       const resultCtas = getCtas(article);
       return {

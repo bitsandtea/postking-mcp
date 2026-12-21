@@ -4,6 +4,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { etaFor } from "../etas.js";
 import { languageParam } from "../languages.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerRepurposeTools(server: McpServer) {
   server.tool(
@@ -98,7 +99,7 @@ export function registerRepurposeTools(server: McpServer) {
         }
       }
 
-      const raw = await api.post(`/api/agent/v1/brands/${id}/posts/repurpose`, {
+      const raw = await api.post(apiPath`/api/agent/v1/brands/${id}/posts/repurpose`, {
         brandId: id,
         sourceType,
         sourceUrl,

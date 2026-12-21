@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api, ApiError } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 function slimDomain(d: any) {
   return {
@@ -33,7 +34,7 @@ export function registerDomainTools(server: McpServer) {
     },
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/domains?brandId=${id}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/domains?brandId=${id}`);
       const raw = (data as any)?.domains ?? (Array.isArray(data) ? data : []);
       const proj: Projector<unknown> = {
         short: (d) => ({
@@ -70,7 +71,7 @@ export function registerDomainTools(server: McpServer) {
     },
     async ({ domain, primaryContentType, isPrimary, hostingMode, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/domains`, { brandId: id, domain, primaryContentType, isPrimary, hostingMode });
+      const data = await api.post<any>(apiPath`/api/agent/v1/domains`, { brandId: id, domain, primaryContentType, isPrimary, hostingMode });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(slimDomain(data?.domain ?? data), null, 2) }],
       };
@@ -86,7 +87,7 @@ export function registerDomainTools(server: McpServer) {
     ].join(" "),
     { domainId: z.string().describe("Domain ID to verify (from list_domains)") },
     async ({ domainId }) => {
-      const data = await api.post<any>(`/api/agent/v1/domains/${domainId}/verify`);
+      const data = await api.post<any>(apiPath`/api/agent/v1/domains/${domainId}/verify`);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -99,7 +100,7 @@ export function registerDomainTools(server: McpServer) {
     "Remove a custom domain. Connected blogs and landing pages are unlinked but not deleted.",
     { domainId: z.string().describe("Domain ID to delete (from list_domains)") },
     async ({ domainId }) => {
-      await api.delete<any>(`/api/agent/v1/domains/${domainId}`);
+      await api.delete<any>(apiPath`/api/agent/v1/domains/${domainId}`);
       return {
         content: [{ type: "text" as const, text: `Domain ${domainId} deleted.` }],
       };
@@ -124,7 +125,7 @@ export function registerDomainTools(server: McpServer) {
     },
     async ({ domainId, hostingMode, dryRun }) => {
       try {
-        const data = await api.post<any>(`/api/agent/v1/domains/${domainId}/hosting-mode`, { hostingMode, dryRun });
+        const data = await api.post<any>(apiPath`/api/agent/v1/domains/${domainId}/hosting-mode`, { hostingMode, dryRun });
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
@@ -165,7 +166,7 @@ export function registerDomainTools(server: McpServer) {
       if ((secret === undefined) === (clear !== true)) {
         return { content: [{ type: "text" as const, text: "Pass exactly one of: secret (>= 16 chars) to set it, or clear: true to remove it." }] };
       }
-      const data = await api.put<any>(`/api/agent/v1/domains/${domainId}`, { revalidateSecret: clear === true ? null : secret });
+      const data = await api.put<any>(apiPath`/api/agent/v1/domains/${domainId}`, { revalidateSecret: clear === true ? null : secret });
       const d = data?.domain ?? data;
       return {
         content: [{ type: "text" as const, text: JSON.stringify({ domainId: d?.id ?? domainId, domain: d?.domain, hasRevalidateSecret: !!d?.hasRevalidateSecret }, null, 2) }],
@@ -192,7 +193,7 @@ export function registerDomainTools(server: McpServer) {
     async ({ publicationId, domainId, routingType, pathPrefix, brandId }) => {
       const id = requireBrandId(brandId);
       try {
-        const data = await api.patch<any>(`/api/agent/v1/brands/${id}/publications/${publicationId}`, {
+        const data = await api.patch<any>(apiPath`/api/agent/v1/brands/${id}/publications/${publicationId}`, {
           domainId,
           routingType,
           pathPrefix,

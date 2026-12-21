@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * Source link policy — which sites SEO articles may link to / cite.
@@ -41,8 +42,8 @@ export function registerSeoSourcePolicyTools(server: McpServer) {
     },
     async ({ url, brandId }) => {
       const id = requireBrandId(brandId);
-      const qs = url ? `?url=${encodeURIComponent(url)}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/seo/source-policy${qs}`);
+      const qs = apiQuery(url ? new URLSearchParams({ url }) : undefined);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/source-policy${qs}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -71,7 +72,7 @@ export function registerSeoSourcePolicyTools(server: McpServer) {
       if (primarySourcesOnly !== undefined) body.primarySourcesOnly = primarySourcesOnly;
       if (allowDomains !== undefined) body.allowDomains = allowDomains;
       if (blockDomains !== undefined) body.blockDomains = blockDomains;
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/seo/source-policy`, body);
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/source-policy`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

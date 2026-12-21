@@ -5,6 +5,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { etaFor } from "../etas.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -52,7 +53,7 @@ export function registerStorylineTools(server: McpServer) {
     { detail: detailParam("short"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/storylines`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines`);
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rows = Array.isArray(raw.items)
         ? (raw.items as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
@@ -83,7 +84,7 @@ export function registerStorylineTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = { prompt };
       if (title !== undefined) body.title = title;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -102,7 +103,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}`);
       if (detail === "full") {
         return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
       }
@@ -139,7 +140,7 @@ export function registerStorylineTools(server: McpServer) {
       if (storylineStartDate !== undefined) body.storylineStartDate = storylineStartDate;
       if (storylineEndDate !== undefined) body.storylineEndDate = storylineEndDate;
       if (launchDate !== undefined) body.launchDate = launchDate;
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}`, body);
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -158,7 +159,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}`);
+      const data = await api.delete<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -173,7 +174,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/restore`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/restore`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -195,7 +196,7 @@ export function registerStorylineTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = {};
       if (userMessage !== undefined) body.userMessage = userMessage;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/clarify`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/clarify`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -218,7 +219,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/generate`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/generate`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -257,7 +258,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brief, expectedVersion, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief`, { brief, expectedVersion });
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief`, { brief, expectedVersion });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -280,7 +281,7 @@ export function registerStorylineTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = { instruction };
       if (expectedVersion !== undefined) body.expectedVersion = expectedVersion;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/ai-edit`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/ai-edit`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -298,7 +299,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/confirm`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/brief/confirm`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -317,7 +318,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy`);
       if (detail === "full") {
         return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
       }
@@ -356,7 +357,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy/generate`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy/generate`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -375,7 +376,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, instruction, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy/ai-edit`, { instruction });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/strategy/ai-edit`, { instruction });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -394,7 +395,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/estimate`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/estimate`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -422,7 +423,7 @@ export function registerStorylineTools(server: McpServer) {
       const body: Record<string, unknown> = { channel, type, title, description, config };
       if (targetDate !== undefined) body.targetDate = targetDate;
       if (automatable !== undefined) body.automatable = automatable;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -452,7 +453,7 @@ export function registerStorylineTools(server: McpServer) {
       if (description !== undefined) body.description = description;
       if (targetDate !== undefined) body.targetDate = targetDate;
       if (config !== undefined) body.config = config;
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}`, body);
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -469,7 +470,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, itemId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}`);
+      const data = await api.delete<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -492,7 +493,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, itemId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}/regenerate`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/line-items/${itemId}/regenerate`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -515,7 +516,7 @@ export function registerStorylineTools(server: McpServer) {
     },
     async ({ storylineId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/storylines/${storylineId}/execute`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/storylines/${storylineId}/execute`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );

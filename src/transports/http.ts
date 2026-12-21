@@ -28,6 +28,8 @@ import { createServer } from "../server.js";
 import { runWithToken, runWithSession, runWithUserId, oauthConfig } from "../config.js";
 import { introspectToken } from "../oauth/introspect.js";
 import { deleteSessionState } from "../state.js";
+import { BodyError, assertContentLength, readJsonBody, sendBodyError } from "./body.js";
+import { SessionTable, type TrackedSession } from "./sessionTable.js";
 
 const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "../../package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { version: string };
@@ -56,7 +58,7 @@ async function buildServerCard(): Promise<string> {
   });
 }
 
-interface SessionEntry {
+interface SessionEntry extends TrackedSession {
   transport: StreamableHTTPServerTransport;
   server: McpServer;
   token: string;
@@ -70,29 +72,19 @@ export function sessionBelongsToUser(entry: { userId: string | null }, userId: s
   return entry.userId !== null && entry.userId === userId;
 }
 
-const sessions = new Map<string, SessionEntry>();
+const sessions = new SessionTable<SessionEntry>();
+
+function closeEvicted(entries: SessionEntry[]): void {
+  for (const e of entries) {
+    e.server.close().catch(() => {});
+  }
+}
 
 function extractBearer(req: http.IncomingMessage): string | null {
   const header = req.headers["authorization"];
   if (!header || Array.isArray(header)) return null;
   const match = /^Bearer\s+(.+)$/i.exec(header);
   return match ? match[1].trim() : null;
-}
-
-async function readBody(req: http.IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(Buffer.from(c)));
-    req.on("end", () => {
-      if (!chunks.length) return resolve(undefined);
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
 }
 
 /**
@@ -254,6 +246,9 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
+      // Refuse an oversized POST before spending anything on it (introspection, sessions).
+      if (req.method === "POST") assertContentLength(req);
+
       // Require a bearer token on the HTTP transport — no anonymous sessions.
       const token = extractBearer(req);
       if (!token) {
@@ -304,36 +299,67 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
+      // Read the (size-capped) body before any session is created, so a rejected body costs no session.
+      const body = req.method === "POST" ? await readJsonBody(req) : undefined;
+
       if (!entry) {
+        const admission = sessions.admit(userId);
+        closeEvicted(admission.evicted);
+        if (!admission.ok) {
+          const status = admission.reason === "global_limit" ? 503 : 429;
+          res.writeHead(status, {
+            "content-type": "application/json",
+            "access-control-allow-origin": "*",
+            "retry-after": "60",
+          });
+          res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: admission.message }, id: null }));
+          return;
+        }
         const newSessionId = randomUUID();
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => newSessionId,
         });
         const server = createServer(token);
-        await server.connect(transport);
-        entry = { transport, server, token, sessionId: newSessionId, userId };
+        entry = { transport, server, token, sessionId: newSessionId, userId, lastActivity: Date.now(), inFlight: 0 };
+        // Registered before the awaited connect so concurrent requests count against the caps.
         sessions.set(newSessionId, entry);
         transport.onclose = () => {
           sessions.delete(newSessionId);
           deleteSessionState(newSessionId);
         };
+        try {
+          await server.connect(transport);
+        } catch (err) {
+          sessions.delete(newSessionId);
+          throw err;
+        }
       }
 
       // Use THIS request's own validated bearer; never a token another request stored
       // on the shared session entry (a concurrent request could have replaced it).
       entry.token = token;
 
-      const body = await readBody(req).catch(() => undefined);
+      // Mark the session busy until the response is done so idle expiry never cuts a live request or stream.
+      const currentEntry = entry;
+      currentEntry.inFlight++;
+      currentEntry.lastActivity = Date.now();
+      res.once("close", () => {
+        currentEntry.inFlight = Math.max(0, currentEntry.inFlight - 1);
+        currentEntry.lastActivity = Date.now();
+      });
 
       // Bind the validated bearer AND the session ID for the duration of this
       // request so all tool calls downstream can read them without process.env.
-      const currentEntry = entry;
       await runWithToken(token, () =>
         runWithSession(currentEntry.sessionId, () =>
           runWithUserId(userId, () => currentEntry.transport.handleRequest(req, res, body))
         )
       );
     } catch (err) {
+      if (err instanceof BodyError) {
+        sendBodyError(res, req, err);
+        return;
+      }
       const e = err as Error;
       process.stderr.write(`[http] error: ${e.message}\n`);
       if (!res.headersSent) {
@@ -346,6 +372,11 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       }
     }
   });
+
+  // Expire idle sessions even when nobody opens a new one.
+  const sweeper = setInterval(() => closeEvicted(sessions.expireIdle()), 60_000);
+  sweeper.unref();
+  httpServer.on("close", () => clearInterval(sweeper));
 
   await new Promise<void>((resolve) => httpServer.listen(port, resolve));
   process.stderr.write(

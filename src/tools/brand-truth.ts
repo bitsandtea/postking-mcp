@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Brand Truth tools.
@@ -100,8 +101,8 @@ export function registerBrandTruthTools(server: McpServer) {
       }
       if (limit !== undefined) qs.set("limit", String(limit));
       if (includeDeleted) qs.set("includeDeleted", "true");
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/brand-truth${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth${suffix}`);
       // Defensive: endpoint returns { items: [...] }, but tolerate a raw array too.
       const rows: Record<string, unknown>[] = Array.isArray(data)
         ? (data as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
@@ -141,7 +142,7 @@ export function registerBrandTruthTools(server: McpServer) {
     },
     async ({ id: entryId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/brand-truth/${entryId}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth/${entryId}`);
       // Tolerate either a bare entry or an { entry } envelope.
       const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const row =
@@ -179,7 +180,7 @@ export function registerBrandTruthTools(server: McpServer) {
     },
     async ({ text, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/brand-truth`, { text });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth`, { text });
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const added = Array.isArray(raw.added) ? raw.added : [];
       const skipped = Array.isArray(raw.skipped) ? raw.skipped : [];
@@ -235,7 +236,7 @@ export function registerBrandTruthTools(server: McpServer) {
 
       if (correction !== undefined) {
         const data = await api.post<unknown>(
-          `/api/agent/v1/brands/${id}/brand-truth/${entryId}/revise`,
+          apiPath`/api/agent/v1/brands/${id}/brand-truth/${entryId}/revise`,
           { correction }
         );
         const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
@@ -246,7 +247,7 @@ export function registerBrandTruthTools(server: McpServer) {
       }
 
       if (pinned !== undefined) {
-        const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/brand-truth/${entryId}`, { pinned });
+        const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth/${entryId}`, { pinned });
         const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
         if (raw.entry !== undefined) result.entry = raw.entry;
         if (result.applied === undefined) result.applied = true;
@@ -271,7 +272,7 @@ export function registerBrandTruthTools(server: McpServer) {
     },
     async ({ id: entryId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete<unknown>(`/api/agent/v1/brands/${id}/brand-truth/${entryId}`);
+      const data = await api.delete<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth/${entryId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
     }
   );
@@ -286,7 +287,7 @@ export function registerBrandTruthTools(server: McpServer) {
     },
     async ({ id: entryId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/brand-truth/${entryId}/restore`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/brand-truth/${entryId}/restore`, {});
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       return { content: [{ type: "text" as const, text: JSON.stringify(raw.entry ?? raw) }] };
     }

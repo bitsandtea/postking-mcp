@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 type Row = Record<string, unknown>;
 
@@ -38,7 +39,7 @@ export function registerSocialTools(server: McpServer) {
     },
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/social-accounts`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/social-accounts`);
       const raw = unwrapAccounts(data);
       const proj: Projector<Row> = {
         short: (a) => pickKeys(a, SHORT_KEYS),
@@ -51,7 +52,7 @@ export function registerSocialTools(server: McpServer) {
 
   server.tool(
     "generate_connect_link",
-    "Generate a secure browser link to connect a social media account. Share this URL with the user to complete OAuth.",
+    "Generate a browser link for connecting a social media account. It is a normal PostKing sign-in link: the user signs in (or is already signed in), lands on the connect-accounts page, and the platform's OAuth starts there. It does not log anyone in by itself, so it works only for the account owner and can be opened more than once. Share the `url` with the user and let them finish the connection in their browser. Returns { url, authUrl, brandId, platform }.",
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       platform: z
@@ -64,7 +65,7 @@ export function registerSocialTools(server: McpServer) {
       const body: Record<string, unknown> = {};
       if (platform) body.platform = platform;
       const data = await api.post(
-        `/api/agent/v1/brands/${id}/social-accounts/connect-link`,
+        apiPath`/api/agent/v1/brands/${id}/social-accounts/connect-link`,
         body
       );
       return {
@@ -82,7 +83,7 @@ export function registerSocialTools(server: McpServer) {
     },
     async ({ accountId, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/social-accounts/${accountId}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/social-accounts/${accountId}`);
       return {
         content: [{ type: "text" as const, text: `Account ${accountId} disconnected.` }],
       };

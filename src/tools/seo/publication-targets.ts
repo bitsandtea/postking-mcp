@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
+import { apiPath } from "../../apiPath.js";
 
 /**
  * SEO Publication Targeting. A brand can have several blog publications, even
@@ -39,7 +40,7 @@ export function registerSeoPublicationTargetTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/seo/publication-targets`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/publication-targets`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -85,7 +86,7 @@ export function registerSeoPublicationTargetTools(server: McpServer) {
     },
     async ({ languageCode, publicationId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/seo/publication-targets`, {
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/publication-targets`, {
         languageCode,
         publicationId,
       });

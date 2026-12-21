@@ -4,6 +4,7 @@ import { api } from "../client.js";
 import { detailParam, projectList, truncate, type Detail, type Projector } from "../detail.js";
 import { getActiveBrandId } from "../state.js";
 import { visualEditorUrl } from "../links.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 // Slim a visual option item: keep pickArgs, drop templateParams and _internal
 function slimVisualOption(item: Record<string, unknown>): Record<string, unknown> {
@@ -118,8 +119,8 @@ export function registerVisualsPostTools(server: McpServer) {
       const params = new URLSearchParams();
       if (platform) params.set("platform", platform);
       if (category) params.set("category", category);
-      const qs = params.toString() ? `?${params}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/posts/${postId}/visuals${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/posts/${postId}/visuals${qs}`);
       const activeBrandId = getActiveBrandId();
       const projected = projectVisualCatalog(detail, data);
       const result = activeBrandId && platform
@@ -149,7 +150,7 @@ export function registerVisualsPostTools(server: McpServer) {
       if (loadExternal) body.loadExternal = true;
       if (platform) body.platform = platform;
       const data = await api.post<unknown>(
-        `/api/agent/v1/posts/${postId}/visuals/regenerate`,
+        apiPath`/api/agent/v1/posts/${postId}/visuals/regenerate`,
         body
       );
       const activeBrandId = getActiveBrandId();
@@ -221,7 +222,7 @@ export function registerVisualsPostTools(server: McpServer) {
       if (assetIds?.length) pick.assetIds = assetIds;
       if (append !== undefined) pick.append = append;
       if (slot) pick.slot = slot;
-      const data = await api.patch<any>(`/api/agent/v1/posts/${postId}/visuals`, {
+      const data = await api.patch<any>(apiPath`/api/agent/v1/posts/${postId}/visuals`, {
         platform,
         pick,
       });
@@ -243,7 +244,7 @@ export function registerVisualsPostTools(server: McpServer) {
       platform: z.string().describe("Platform to clear the visual for, e.g. 'linkedin'"),
     },
     async ({ postId, platform }) => {
-      const data = await api.patch<any>(`/api/agent/v1/posts/${postId}/visuals`, {
+      const data = await api.patch<any>(apiPath`/api/agent/v1/posts/${postId}/visuals`, {
         platform,
         pick: { clear: true },
       });
@@ -265,7 +266,7 @@ export function registerVisualsPostTools(server: McpServer) {
       detail: detailParam("short"),
     },
     async ({ postId, detail }) => {
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/cards`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/cards`);
       const cards = extractCards(data);
       const cardProjector: Projector<Record<string, unknown>> = {
         short: (c) => ({ id: c.id, index: c.index, title: c.title }),
@@ -294,7 +295,7 @@ export function registerVisualsPostTools(server: McpServer) {
     },
     async ({ postId, cardIndex, title, body, number, rerender }) => {
       // Fetch existing cards first so we can do a targeted patch
-      const getRes = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/cards`);
+      const getRes = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/cards`);
       const existingCards = Array.isArray(getRes.cards) ? getRes.cards as Record<string, unknown>[] : [];
       if (cardIndex > existingCards.length) {
         return {
@@ -317,7 +318,7 @@ export function registerVisualsPostTools(server: McpServer) {
         }
         return card;
       });
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/cards`, {
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/cards`, {
         cards: updated,
         rerender,
       });
@@ -345,7 +346,7 @@ export function registerVisualsPostTools(server: McpServer) {
       rerender: z.boolean().optional().default(false).describe("Regenerate visual assets after update"),
     },
     async ({ postId, cards, rerender }) => {
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/cards`, {
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/cards`, {
         cards,
         rerender,
       });
@@ -377,7 +378,7 @@ export function registerVisualsPostTools(server: McpServer) {
       if (variant !== undefined) body.variant = variant;
       if (title) body.title = title;
       if (postContent) body.postContent = postContent;
-      const data = await api.post<any>(`/api/agent/v1/posts/${postId}/carousel`, body);
+      const data = await api.post<any>(apiPath`/api/agent/v1/posts/${postId}/carousel`, body);
       const asset = data?.asset ?? data;
       return { content: [{ type: "text" as const, text: JSON.stringify(asset, null, 2) }] };
     }

@@ -4,6 +4,7 @@ import { api, ApiError } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, truncate, type Projector } from "../detail.js";
 import { etaFor } from "../etas.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Audience / ICP tools.
@@ -122,7 +123,7 @@ export function registerAudienceTools(server: McpServer) {
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
       try {
-        const data = await api.get<AudienceResponse>(`/api/agent/v1/brands/${id}/audience`);
+        const data = await api.get<AudienceResponse>(apiPath`/api/agent/v1/brands/${id}/audience`);
         return {
           content: [{ type: "text" as const, text: JSON.stringify(project(detail, data, audienceProj)) }],
         };
@@ -160,7 +161,7 @@ export function registerAudienceTools(server: McpServer) {
     },
     async ({ prompt, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/audience-review/ai-edit/preprompt`, { prompt });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/audience-review/ai-edit/preprompt`, { prompt });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -198,7 +199,7 @@ export function registerAudienceTools(server: McpServer) {
       const body: Record<string, unknown> = { prompt, sections };
       if (subsections !== undefined) body.subsections = subsections;
       try {
-        const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/brands/${id}/audience`, body);
+        const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/audience`, body);
         return {
           content: [
             {

@@ -5,6 +5,7 @@ import { requireBrandId } from "../../state.js";
 import { detailParam, projectList, type Projector } from "../../detail.js";
 import { brandDashboardUrl } from "../../links.js";
 import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../../languages.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — generated results listing, gap/competitor audits, and
@@ -78,9 +79,9 @@ export function registerSeoResultsTools(server: McpServer) {
       if (limit !== undefined) qs.set("limit", String(limit));
       if (cursor) qs.set("cursor", cursor);
       if (language !== undefined) qs.set("language", language);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const suffix = apiQuery(qs);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/results${suffix}`
+        apiPath`/api/agent/v1/brands/${id}/seo/results${suffix}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rawResults = Array.isArray(raw.results) ? raw.results : [];
@@ -136,7 +137,7 @@ export function registerSeoResultsTools(server: McpServer) {
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/gap-analysis`
+        apiPath`/api/agent/v1/brands/${id}/seo/gap-analysis`
       );
       if (detail === "full") {
         return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -183,9 +184,9 @@ export function registerSeoResultsTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       if (language !== undefined) qs.set("language", language);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const suffix = apiQuery(qs);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/cannibalization-report${suffix}`
+        apiPath`/api/agent/v1/brands/${id}/seo/cannibalization-report${suffix}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -207,7 +208,7 @@ export function registerSeoResultsTools(server: McpServer) {
     async ({ competitorDomain, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/competitor-diff`,
+        apiPath`/api/agent/v1/brands/${id}/seo/competitor-diff`,
         { competitorDomain }
       );
       if (detail === "full") {
@@ -263,7 +264,7 @@ export function registerSeoResultsTools(server: McpServer) {
     async ({ articleId, publicationId, scheduledAt, connectionIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/blogs/${articleId}/publish`,
+        apiPath`/api/agent/v1/brands/${id}/blogs/${articleId}/publish`,
         { publicationId, scheduledAt, connectionIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -305,7 +306,7 @@ export function registerSeoResultsTools(server: McpServer) {
       if (overwriteExisting !== undefined) body.overwriteExisting = overwriteExisting;
       if (skipWebflowSynced !== undefined) body.skipWebflowSynced = skipWebflowSynced;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/auto-assign-cta`,
+        apiPath`/api/agent/v1/brands/${id}/auto-assign-cta`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };

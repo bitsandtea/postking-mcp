@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiError, api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { brandDashboardUrl } from "../links.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Deep AI Dive (AI visibility probe) — the WRITE side. `search_ai_visibility`
@@ -42,7 +43,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
       const id = requireBrandId(brandId);
       try {
         const notIncluded = await customTopicsNotInRun(id);
-        const data = await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility/run`);
+        const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/run`);
         return json({
           started: true,
           runsStarted: data?.runsStarted ?? null,
@@ -83,7 +84,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<{ operationStatus?: { status?: string; error?: string } }>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility/run-status`);
+      const data = await api.get<{ operationStatus?: { status?: string; error?: string } }>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/run-status`);
       const st = data?.operationStatus;
       const idle = st?.status === "failed" && typeof st.error === "string" && st.error.startsWith("No check");
       return json({ ...data, idle, dashboardUrl: brandDashboardUrl(id, "search_performance") });
@@ -101,7 +102,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<{ topics?: TopicsDto }>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`);
+      const data = await api.get<{ topics?: TopicsDto }>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`);
       const busy = await busyState(id);
       return json({ ...shapeTopics(data?.topics, id), ...busy });
     }
@@ -122,7 +123,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
     },
     async ({ label, description, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<{ topics?: TopicsDto; addedTopicId?: string }>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`, {
+      const data = await api.post<{ topics?: TopicsDto; addedTopicId?: string }>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`, {
         label,
         ...(description ? { description } : {}),
       });
@@ -152,7 +153,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
       const id = requireBrandId(brandId);
       try {
         const data = await api.post<{ started?: string[]; alreadyIncluded?: string[]; questionsPending?: boolean }>(
-          `/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics/include`,
+          apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics/include`,
           { topicIds }
         );
         return json({
@@ -194,7 +195,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
       const id = requireBrandId(brandId);
       try {
         const data = await api.delete<{ topics?: TopicsDto; removedFromRuns?: boolean; removedFromMenu?: boolean }>(
-          `/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics/${encodeURIComponent(topicId)}`
+          apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics/${topicId}`
         );
         return json({
           removed: true,
@@ -215,7 +216,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
 /** Custom topics sitting in the menu that the next run will not ask about. Best effort: a failed read never blocks a run. */
 async function customTopicsNotInRun(id: string): Promise<string[]> {
   try {
-    const data = await api.get<{ topics?: TopicsDto }>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`);
+    const data = await api.get<{ topics?: TopicsDto }>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/topics`);
     return shapeTopics(data?.topics, id)
       .topics.filter((t) => t.custom && !t.selected)
       .map((t) => t.id);
@@ -228,7 +229,7 @@ async function customTopicsNotInRun(id: string): Promise<string[]> {
 async function busyState(id: string): Promise<{ inProgress?: boolean; lastError?: string }> {
   try {
     const data = await api.get<{ operationStatus?: { status?: string; error?: string } }>(
-      `/api/agent/v1/brands/${id}/search-performance/ai-visibility/run-status`
+      apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility/run-status`
     );
     const st = data?.operationStatus;
     const inProgress = st?.status === "pending" || st?.status === "processing";

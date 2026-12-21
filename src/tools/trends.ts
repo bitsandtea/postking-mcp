@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, truncate, type Projector } from "../detail.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Trends + Content Templates tools.
@@ -94,8 +95,8 @@ export function registerTrendsTools(server: McpServer) {
       if (days !== undefined) qs.set("days", String(days));
       if (limit !== undefined) qs.set("limit", String(limit));
       if (sort) qs.set("sort", sort);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/trends${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/trends${suffix}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -121,9 +122,9 @@ export function registerTrendsTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       if (category) qs.set("category", category);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const suffix = apiQuery(qs);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates${suffix}`
+        apiPath`/api/agent/v1/brands/${id}/content-templates${suffix}`
       );
       // The agent-v1 wrapper may return { templates: [...] } or a bare array.
       // Handle both defensively.
@@ -218,7 +219,7 @@ export function registerTrendsTools(server: McpServer) {
         ? templates
         : { title, body, example, category, pattern, platforms, isFavorite };
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates`,
+        apiPath`/api/agent/v1/brands/${id}/content-templates`,
         payload
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -256,7 +257,7 @@ export function registerTrendsTools(server: McpServer) {
       if (platforms !== undefined) payload.platforms = platforms;
       if (isFavorite !== undefined) payload.isFavorite = isFavorite;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates/${templateId}`,
+        apiPath`/api/agent/v1/brands/${id}/content-templates/${templateId}`,
         payload
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
@@ -277,7 +278,7 @@ export function registerTrendsTools(server: McpServer) {
     async ({ templateId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates/${templateId}`
+        apiPath`/api/agent/v1/brands/${id}/content-templates/${templateId}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
     }
@@ -308,7 +309,7 @@ export function registerTrendsTools(server: McpServer) {
       const body: Record<string, unknown> = { postText };
       if (save !== undefined) body.save = save;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates/extract`,
+        apiPath`/api/agent/v1/brands/${id}/content-templates/extract`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -354,7 +355,7 @@ export function registerTrendsTools(server: McpServer) {
     async ({ count, theme, templates, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/content-templates/pick`,
+        apiPath`/api/agent/v1/brands/${id}/content-templates/pick`,
         { count, theme, templates }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };

@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { etaFor } from "../etas.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, type Projector } from "../detail.js";
+import { apiPath, apiQuery, pollApiPath, type ApiPath } from "../apiPath.js";
 
 const opProjector: Projector<Record<string, unknown>> = {
   short: (op) => ({ id: op.id, kind: op.kind, state: op.state }),
@@ -151,8 +152,8 @@ export function registerJobTools(server: McpServer) {
       const params = new URLSearchParams();
       if (status) params.set("status", status);
       if (limit) params.set("limit", String(limit));
-      const qs = params.toString() ? `?${params}` : "";
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/jobs${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/jobs${qs}`);
       const rawJobs = (data?.jobs ?? []) as Record<string, unknown>[];
       const result = { count: rawJobs.length, detail, jobs: projectList(detail, rawJobs, jobsListProjector) };
       return {
@@ -185,8 +186,8 @@ export function registerJobTools(server: McpServer) {
       if (kind) params.set("kind", kind);
       if (state) params.set("state", state);
       if (limit) params.set("limit", String(limit));
-      const qs = params.toString() ? `?${params}` : "";
-      const data = await api.get<any>(`/api/agent/v1/brands/${id}/operations${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<any>(apiPath`/api/agent/v1/brands/${id}/operations${qs}`);
       const rawOps = (data?.operations ?? (Array.isArray(data) ? data : [])) as Record<string, unknown>[];
       const result = { count: rawOps.length, detail, operations: projectList(detail, rawOps, opProjector) };
       return {
@@ -231,19 +232,14 @@ export function registerJobTools(server: McpServer) {
     },
     async ({ pollUrl, wait, maxWaitSeconds, detail, brandId }) => {
       // If it looks like a relative path or bare ID, build the URL from brand context.
-      let url = pollUrl;
+      // A bare operationId is encoded as one path segment; anything else must be one of the
+      // known PostKing poll URLs (relative path or absolute URL), otherwise it is refused.
+      let url: ApiPath;
       if (!pollUrl.startsWith("http") && !pollUrl.startsWith("/")) {
         const id = requireBrandId(brandId);
-        url = `/api/agent/v1/brands/${id}/operations/${pollUrl}`;
-      } else if (pollUrl.startsWith("/")) {
-        url = pollUrl;
+        url = apiPath`/api/agent/v1/brands/${id}/operations/${pollUrl}`;
       } else {
-        // absolute URL — extract the path
-        try {
-          url = new URL(pollUrl).pathname + new URL(pollUrl).search;
-        } catch {
-          url = pollUrl;
-        }
+        url = pollApiPath(pollUrl);
       }
 
       const projectJob = (rawRec: Record<string, unknown>): unknown => {
@@ -314,7 +310,7 @@ export function registerJobTools(server: McpServer) {
     },
     async ({ operationId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/operations/${operationId}/cancel`, {});
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/operations/${operationId}/cancel`, {});
       const dataRec = data as Record<string, unknown>;
       const { done, summary } = derivedJobFields(dataRec);
       return {

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync, unlinkSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, unlinkSync, chmodSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 
@@ -19,9 +19,17 @@ export function loadStoredToken(): string | null {
   }
 }
 
-export function saveToken(token: string): void {
-  mkdirSync(CREDENTIALS_DIR, { recursive: true });
-  writeFileSync(CREDENTIALS_FILE, JSON.stringify({ token }, null, 2), "utf-8");
+/**
+ * Saves the token owner-only: directory 0700, file 0600. `mode` on mkdir/write
+ * only applies to newly created entries, so existing ones (older versions
+ * wrote them world-readable) are chmod-ed explicitly.
+ */
+export function saveToken(token: string, dir: string = CREDENTIALS_DIR): void {
+  const file = join(dir, "credentials.json");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  writeFileSync(file, JSON.stringify({ token }, null, 2), { encoding: "utf-8", mode: 0o600 });
+  chmodSync(file, 0o600);
 }
 
 export function deleteToken(): void {

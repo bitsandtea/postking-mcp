@@ -15,6 +15,7 @@ import {
   shapeSuggestion,
   suggestNotes,
 } from "./reddit-shape.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -48,7 +49,7 @@ export function registerRedditTools(server: McpServer) {
     },
     async ({ top, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/reddit/pool`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/pool`);
       const wrapper = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const pool = wrapper.pool != null && typeof wrapper.pool === "object"
         ? (wrapper.pool as Record<string, unknown>)
@@ -96,7 +97,7 @@ export function registerRedditTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/pool`, {});
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/pool`, {});
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -111,7 +112,7 @@ export function registerRedditTools(server: McpServer) {
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/reddit/global-pool`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/global-pool`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -147,7 +148,7 @@ export function registerRedditTools(server: McpServer) {
       if (founderContext !== undefined) body.founderContext = founderContext;
       if (allowLinks !== undefined) body.allowLinks = allowLinks;
       if (allowMentions !== undefined) body.allowMentions = allowMentions;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/suggest`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/suggest`, body);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const items = Array.isArray(raw.suggestions)
         ? (raw.suggestions as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
@@ -224,7 +225,7 @@ export function registerRedditTools(server: McpServer) {
       // wait up to generateGracePollMs so we never hold the MCP request open
       // longer than the remote gateway tolerates.
       const resp = await api.post<{ jobId: string; subredditNotice?: string }>(
-        `/api/agent/v1/brands/${id}/reddit/rewrite`,
+        apiPath`/api/agent/v1/brands/${id}/reddit/rewrite`,
         body
       );
       const postId = resp.jobId;
@@ -234,7 +235,7 @@ export function registerRedditTools(server: McpServer) {
       let timedOut = false;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         await new Promise<void>((r) => setTimeout(r, config.pollIntervalMs));
-        post = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`);
+        post = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`);
         const inner = (post.post ?? post) as Record<string, unknown>;
         const opStatus = inner.operationStatus as string | null | undefined;
         if (opStatus === "FAILED") {
@@ -262,7 +263,7 @@ export function registerRedditTools(server: McpServer) {
       const drafts: Record<string, unknown>[] = [];
       for (const draftId of savedIds.slice(0, 12)) {
         try {
-          const d = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${draftId}`);
+          const d = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${draftId}`);
           drafts.push({ id: draftId, ...((d.post ?? d) as Record<string, unknown>) });
         } catch {
           // A draft that cannot be read is left out; the job counts still report it.
@@ -299,8 +300,8 @@ export function registerRedditTools(server: McpServer) {
       const qs = new URLSearchParams();
       if (cursor) qs.set("cursor", cursor);
       if (limit !== undefined) qs.set("limit", String(limit));
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/reddit/posts${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/posts${suffix}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(shapeDraftList(data)) }] };
     }
   );
@@ -326,7 +327,7 @@ export function registerRedditTools(server: McpServer) {
       if (title === undefined && body === undefined && firstComment === undefined) {
         throw new Error("Send at least one of title, body or firstComment.");
       }
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/reddit/posts/${encodeURIComponent(postId)}`, { title, body, firstComment });
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/posts/${postId}`, { title, body, firstComment });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -347,7 +348,7 @@ export function registerRedditTools(server: McpServer) {
     },
     async ({ postId, assetIds, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/reddit/posts/${encodeURIComponent(postId)}/media`, { assetIds });
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/posts/${postId}/media`, { assetIds });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -387,7 +388,7 @@ export function registerRedditTools(server: McpServer) {
       const body: Record<string, unknown> = { queries };
       if (context !== undefined) body.context = context;
       if (minSubs !== undefined) body.minSubs = minSubs;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/discover`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/discover`, body);
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const list = Array.isArray(raw.subreddits)
         ? raw.subreddits
@@ -434,7 +435,7 @@ export function registerRedditTools(server: McpServer) {
     },
     async ({ names, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/pool/add`, { names });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/pool/add`, { names });
       return { content: [{ type: "text" as const, text: JSON.stringify(shapeAddResult(data)) }] };
     }
   );
@@ -458,7 +459,7 @@ export function registerRedditTools(server: McpServer) {
     },
     async ({ names, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/reddit/pool/remove`, { names });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/pool/remove`, { names });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );

@@ -5,6 +5,7 @@ import { requireBrandId } from "../../state.js";
 import { detailParam, projectList, type Projector } from "../../detail.js";
 import { etaFor } from "../../etas.js";
 import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../../languages.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — seed keywords, expansion, categorization.
@@ -82,7 +83,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       const body: Record<string, unknown> = { seeds };
       if (language !== undefined) body.language = language;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/seeds`,
+        apiPath`/api/agent/v1/brands/${id}/seo/seeds`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -130,7 +131,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (seeds !== undefined) body.seeds = seeds;
       if (language !== undefined) body.language = language;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/generate`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/generate`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -154,7 +155,7 @@ export function registerSeoKeywordTools(server: McpServer) {
     async ({ language, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/research-estimate?language=${encodeURIComponent(language)}`
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/research-estimate?language=${language}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -252,7 +253,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (languageCode !== undefined) params.set("languageCode", languageCode);
       if (excludedFromClustering !== undefined) params.set("excludedFromClustering", String(excludedFromClustering));
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords?${params.toString()}`
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords${apiQuery(params)}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rawKeywords = Array.isArray(raw.keywords) ? raw.keywords : Array.isArray(data) ? data : [];
@@ -318,7 +319,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (priority !== undefined) body.priority = priority;
       if (excludedFromClustering !== undefined) body.excludedFromClustering = excludedFromClustering;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/${keywordId}`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/${keywordId}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -341,7 +342,7 @@ export function registerSeoKeywordTools(server: McpServer) {
     async ({ keywordId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/${keywordId}`
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/${keywordId}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -363,7 +364,7 @@ export function registerSeoKeywordTools(server: McpServer) {
     async ({ keywordIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/bulk-delete`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/bulk-delete`,
         { keywordIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -385,7 +386,7 @@ export function registerSeoKeywordTools(server: McpServer) {
     async ({ keywordIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/restore`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/restore`,
         { keywordIds }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -433,7 +434,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (priority !== undefined) body.priority = priority;
       if (excludedFromClustering !== undefined) body.excludedFromClustering = excludedFromClustering;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/bulk-update`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/bulk-update`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -521,7 +522,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (languageCode !== undefined) params.set("languageCode", languageCode);
       if (excludedFromClustering !== undefined) params.set("excludedFromClustering", String(excludedFromClustering));
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/ids?${params.toString()}`
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/ids${apiQuery(params)}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const ids = Array.isArray(raw.ids) ? raw.ids : [];
@@ -564,7 +565,7 @@ export function registerSeoKeywordTools(server: McpServer) {
       if (dryRun !== undefined) body.dryRun = dryRun;
       if (retag !== undefined) body.retag = retag;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/keywords/geo-tag`,
+        apiPath`/api/agent/v1/brands/${id}/seo/keywords/geo-tag`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -600,7 +601,7 @@ export function registerSeoKeywordTools(server: McpServer) {
     async ({ updates, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/categorize`,
+        apiPath`/api/agent/v1/brands/${id}/seo/categorize`,
         { updates }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };

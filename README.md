@@ -172,7 +172,7 @@ _Available on stdio/local transport only. Remote HTTP transport authenticates vi
 | `social_performance` | Social performance readout across accounts — followers, posts, impressions, engagement rate vs previous period, Pulse, per-account status, top posts, cadence. Opt-in `sections` for what works: `bottomPosts`, `bestTimes` (UTC day × hour cells with post counts), `byTheme`, `byFormat`. Free |
 | `social_account_history` | Follower / impressions / engagements / posts history for one account, day/week/month buckets |
 | `social_post_performance` | Per-post metrics, sortable and paged (impressions, reactions, comments, engagementRate) with theme/format/visualType/hook per row; pass `postId` for one post's metrics + what it was made with (theme, hook, voice, visual) + engagement marks over time. `get_post`/`list_posts` also carry a `metrics` block; `list_posts` takes `sort` = engagementRate \| impressions \| reactions. `reddit_list_posts` carries Reddit views/upvotes/comments; `list_social_articles` has `metrics: null` (not collected) |
-| `generate_connect_link` | Get a secure OAuth link to connect a platform |
+| `generate_connect_link` | Get a sign-in link that opens the connect-accounts page for a platform (no automatic login) |
 | `disconnect_social_account` | Disconnect a social account |
 
 ### Reddit
@@ -312,6 +312,10 @@ _Canonical flow: `seo_add_seeds` → `seo_generate_keywords` → `seo_categorize
 | `list_asset_tags` | List all tags used across assets |
 | `suggest_assets_for_post` | Get AI-suggested assets for a specific post |
 | `search_stock_images` | Search stock-photo libraries |
+
+**Uploading local files (stdio).** `upload_asset` with `filePath` only reads files inside the MCP server's working directory and your `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies` and `~/Documents` folders, and only image, video and document types PostKing accepts. Hidden files and folders (`.ssh`, `.env`, ...) and credential-looking file names are refused. To allow another folder, set `POSTKING_UPLOAD_DIRS` in the MCP server's environment to a list of folders (`:`-separated on macOS/Linux, `;` on Windows) and restart the server.
+
+**Hosted server limits.** Request bodies are capped at 16 MiB (override with `POSTKING_MCP_MAX_BODY_BYTES`), each user can hold 25 open sessions and 5 chunked uploads at once, and idle sessions/uploads expire.
 
 ### Post visuals (cards & carousels)
 | Tool | Description |

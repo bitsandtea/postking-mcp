@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { toUrlSegment } from "../sidePageSlug.js";
+import { apiPath, apiQuery, RawApi } from "../apiPath.js";
 
 // Headless sync: a customer keeps their own site and renders static HTML from
 // PostKing content. Loop: list_content_changes(since=lastServerTime) -> export
@@ -25,13 +26,12 @@ function json(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value) }] };
 }
 
-function qs(params: Record<string, string | number | boolean | undefined>): string {
+function qs(params: Record<string, string | number | boolean | undefined>): RawApi {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== "") sp.set(k, String(v));
   }
-  const s = sp.toString();
-  return s ? `?${s}` : "";
+  return apiQuery(sp);
 }
 
 export function registerExportTools(server: McpServer) {
@@ -58,7 +58,7 @@ export function registerExportTools(server: McpServer) {
     async ({ since, types, status, cursor, limit, includeIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/content/changes${qs({
+        apiPath`/api/agent/v1/brands/${id}/content/changes${qs({
           since,
           types: types?.join(","),
           status,
@@ -85,7 +85,7 @@ export function registerExportTools(server: McpServer) {
     async ({ id: articleId, slug, publicationId, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/export/blog-article${qs({ id: articleId, slug, publicationId, version, ifContentHash })}`
+        apiPath`/api/agent/v1/brands/${id}/export/blog-article${qs({ id: articleId, slug, publicationId, version, ifContentHash })}`
       );
       return json(data);
     }
@@ -104,7 +104,7 @@ export function registerExportTools(server: McpServer) {
     async ({ landingPageSlug, sideKey, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/export/side-page${qs({
+        apiPath`/api/agent/v1/brands/${id}/export/side-page${qs({
           landingPageSlug,
           sideKey: toUrlSegment(sideKey),
           version,
@@ -127,7 +127,7 @@ export function registerExportTools(server: McpServer) {
     async ({ slug, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/export/landing-page${qs({ slug, version, ifContentHash })}`
+        apiPath`/api/agent/v1/brands/${id}/export/landing-page${qs({ slug, version, ifContentHash })}`
       );
       return json(data);
     }
@@ -142,7 +142,7 @@ export function registerExportTools(server: McpServer) {
     },
     async ({ landingPageSlug, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/export/site-index${qs({ landingPageSlug })}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/export/site-index${qs({ landingPageSlug })}`);
       return json(data);
     }
   );

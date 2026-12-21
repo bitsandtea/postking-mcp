@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { describeRedirect, type RedirectInfo } from "../redirect-shared.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (uses active brand if omitted)");
 
@@ -31,7 +32,7 @@ export function registerRedirectTools(server: McpServer) {
         throw new Error("target is required unless status is 410 (gone).");
       }
       const id = requireBrandId(brandId);
-      const data = await api.post<{ redirect?: RedirectInfo }>(`/api/agent/v1/brands/${id}/redirects`, {
+      const data = await api.post<{ redirect?: RedirectInfo }>(apiPath`/api/agent/v1/brands/${id}/redirects`, {
         source,
         target,
         status,
@@ -67,7 +68,7 @@ export function registerRedirectTools(server: McpServer) {
       if (contentId) qs.set("contentId", contentId);
       const q = qs.toString();
       const data = await api.get<{ redirects?: Record<string, unknown>[]; nextCursor?: string | null }>(
-        `/api/agent/v1/brands/${id}/redirects${q ? `?${q}` : ""}`
+        apiPath`/api/agent/v1/brands/${id}/redirects${apiQuery(q)}`
       );
       const redirects = Array.isArray(data?.redirects) ? data.redirects.map(project) : [];
       return {
@@ -90,7 +91,7 @@ export function registerRedirectTools(server: McpServer) {
     },
     async ({ redirectId, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/redirects/${encodeURIComponent(redirectId)}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/redirects/${redirectId}`);
       return { content: [{ type: "text" as const, text: `Redirect ${redirectId} deleted.` }] };
     }
   );

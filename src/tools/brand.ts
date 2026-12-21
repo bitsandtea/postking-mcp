@@ -11,6 +11,7 @@ import {
   SUPPORTED_LANGUAGE_CODES,
   languageParam,
 } from "../languages.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 function slimBrand(b: any) {
   return { id: b.id, name: b.name, website: b.website, description: b.description };
@@ -28,7 +29,7 @@ export function registerBrandTools(server: McpServer) {
       detail: detailParam("short"),
     },
     async ({ detail }) => {
-      const data = await api.get<{ brands?: unknown[] }>("/api/agent/v1/brands");
+      const data = await api.get<{ brands?: unknown[] }>(apiPath`/api/agent/v1/brands`);
       const raw = (Array.isArray(data) ? data : (data.brands ?? [data])) as Record<string, unknown>[];
       const active = getActiveBrandId();
       const proj: Projector<Record<string, unknown>> = {
@@ -75,7 +76,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}`);
       const { audienceData, operationStatus, blogArticles, ...slim } = data ?? {};
       const result = detail === "short"
         ? { id: data?.id, name: data?.name, ...(data?.websiteUrl ? { websiteUrl: data?.websiteUrl } : {}) }
@@ -115,7 +116,7 @@ export function registerBrandTools(server: McpServer) {
       // The server field is `websiteUrl` (src/agent/schemas/brands.ts
       // BrandCreateBody) — `website` is kept as the tool's public param name
       // since renaming it would break existing callers.
-      const data = await api.post<{ brand?: { id?: string }; id?: string }>("/api/agent/v1/brands", {
+      const data = await api.post<{ brand?: { id?: string }; id?: string }>(apiPath`/api/agent/v1/brands`, {
         name,
         tone,
         audience,
@@ -163,7 +164,7 @@ export function registerBrandTools(server: McpServer) {
       name: z.string().optional().describe("Brand name (inferred from site if omitted)"),
     },
     async ({ websiteUrl, name }) => {
-      const data = await api.post<{ brandId?: string }>("/api/agent/v1/brands/onboard", {
+      const data = await api.post<{ brandId?: string }>(apiPath`/api/agent/v1/brands/onboard`, {
         websiteUrl,
         name,
       });
@@ -219,7 +220,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ mediums, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.patch(`/api/agent/v1/brands/${id}`, {
+      await api.patch(apiPath`/api/agent/v1/brands/${id}`, {
         brandSettings: { selectedMediums: mediums },
       });
       return {
@@ -257,7 +258,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}`);
       const brandSettings = data?.brandSettings != null && typeof data.brandSettings === "object"
         ? (data.brandSettings as Record<string, unknown>)
         : null;
@@ -287,7 +288,7 @@ export function registerBrandTools(server: McpServer) {
       const data = await api.get<{
         language?: string;
         supported?: { code?: string; endonym?: string; english?: string }[];
-      }>(`/api/agent/v1/brands/${id}/content-language`);
+      }>(apiPath`/api/agent/v1/brands/${id}/content-language`);
       // The server is the authority on the supported set; fall back to this
       // build's vocabulary only when an older server omits it.
       const supported = Array.isArray(data?.supported) && data.supported.length > 0
@@ -331,7 +332,7 @@ export function registerBrandTools(server: McpServer) {
     async ({ brandId, language }) => {
       const id = requireBrandId(brandId);
       const data = await api.put<{ language?: string; changed?: boolean }>(
-        `/api/agent/v1/brands/${id}/content-language`,
+        apiPath`/api/agent/v1/brands/${id}/content-language`,
         { language }
       );
       return {
@@ -364,7 +365,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/languages`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/languages`);
       return { content: [{ type: "text" as const, text: JSON.stringify({ brandId: id, ...(data as object) }) }] };
     }
   );
@@ -385,7 +386,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId, language }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/languages`, { language });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/languages`, { language });
       return { content: [{ type: "text" as const, text: JSON.stringify({ brandId: id, ...(data as object) }) }] };
     }
   );
@@ -406,7 +407,7 @@ export function registerBrandTools(server: McpServer) {
     async ({ brandId, language }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/languages?language=${encodeURIComponent(language)}`
+        apiPath`/api/agent/v1/brands/${id}/languages?language=${language}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify({ brandId: id, ...(data as object) }) }] };
     }
@@ -421,7 +422,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<{ members?: unknown[] }>(`/api/agent/v1/brands/${id}/members`);
+      const data = await api.get<{ members?: unknown[] }>(apiPath`/api/agent/v1/brands/${id}/members`);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data) }],
       };
@@ -438,7 +439,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/brands/${id}/status`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/status`);
       let result: unknown;
       if (detail === "short") {
         result = { status: data?.status };
@@ -467,7 +468,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown[]>(`/api/agent/v1/brands/${id}/themes`);
+      const data = await api.get<unknown[]>(apiPath`/api/agent/v1/brands/${id}/themes`);
       const rawThemes = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
       const proj: Projector<Record<string, unknown>> = {
         short: (t) => ({ id: t.id, title: t.title }),
@@ -492,7 +493,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ themeId, title, content, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.patch(`/api/agent/v1/brands/${id}/themes/${themeId}`, { title, content });
+      const data = await api.patch(apiPath`/api/agent/v1/brands/${id}/themes/${themeId}`, { title, content });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -509,7 +510,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ themeId, brandId }) => {
       const id = requireBrandId(brandId);
-      await api.delete(`/api/agent/v1/brands/${id}/themes/${themeId}`);
+      await api.delete(apiPath`/api/agent/v1/brands/${id}/themes/${themeId}`);
       return {
         content: [{ type: "text" as const, text: `Theme ${themeId} deleted.` }],
       };
@@ -530,7 +531,7 @@ export function registerBrandTools(server: McpServer) {
     async ({ count, instructions, input, language, brandId }) => {
       const id = requireBrandId(brandId);
 
-      await api.post(`/api/agent/v1/brands/${id}/themes/generate`, {
+      await api.post(apiPath`/api/agent/v1/brands/${id}/themes/generate`, {
         count,
         instructions,
         input,
@@ -538,7 +539,7 @@ export function registerBrandTools(server: McpServer) {
       });
 
       // Poll brand until theme generation is complete, or the grace window elapses.
-      const done = await pollUntilDone(`/api/agent/v1/brands/${id}`);
+      const done = await pollUntilDone(apiPath`/api/agent/v1/brands/${id}`);
       if (done === null) {
         return {
           content: [
@@ -554,7 +555,7 @@ export function registerBrandTools(server: McpServer) {
       }
 
       // Fetch the freshly generated themes
-      const themes = await api.get<unknown[]>(`/api/agent/v1/brands/${id}/themes`);
+      const themes = await api.get<unknown[]>(apiPath`/api/agent/v1/brands/${id}/themes`);
       const slim = Array.isArray(themes) ? themes.map(slimTheme) : themes;
       return {
         content: [{ type: "text" as const, text: JSON.stringify(slim, null, 2) }],
@@ -575,7 +576,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ platform, brandId }) => {
       const id = requireBrandId(brandId);
-      const url = `/api/agent/v1/brands/${id}/social-media-rules${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`;
+      const url = apiPath`/api/agent/v1/brands/${id}/social-media-rules${apiQuery(platform ? new URLSearchParams({ platform }) : undefined)}`;
       const data = await api.get<unknown>(url);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data) }],
@@ -661,7 +662,7 @@ export function registerBrandTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = { platform, rules };
       if (replace !== undefined) body.replace = replace;
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/social-media-rules`, body);
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/social-media-rules`, body);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data) }],
       };
@@ -677,7 +678,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/schema-offering`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/schema-offering`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -719,7 +720,7 @@ export function registerBrandTools(server: McpServer) {
         if (schemaType !== undefined) body.schemaType = schemaType;
         if (applicationCategory !== undefined) body.applicationCategory = applicationCategory;
       }
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/schema-offering`, body);
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/schema-offering`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -732,7 +733,7 @@ export function registerBrandTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/nsfw`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/nsfw`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -756,7 +757,7 @@ export function registerBrandTools(server: McpServer) {
         }
         body = { nsfw };
       }
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/nsfw`, body);
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/nsfw`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

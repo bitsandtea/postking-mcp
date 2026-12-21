@@ -5,6 +5,7 @@ import { requireBrandId } from "../state.js";
 import { detailParam } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
 import { shapeGoogleAi } from "./search-google-ai-shape.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Feature 180 — Google AI Overviews + AI Mode data from Google Search Console.
@@ -34,7 +35,7 @@ export function registerSearchGoogleAiTool(server: McpServer) {
     async ({ days, limit, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/google-ai?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/google-ai${apiQuery(qs)}`);
       const result = shapeGoogleAi(data, { days, limit, detail });
       result.dashboardUrl = brandDashboardUrl(id, "search_performance");
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };

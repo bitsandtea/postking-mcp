@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
+import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -27,7 +28,7 @@ export function registerPerplexitySearchTools(server: McpServer) {
     async ({ brandId, prompt }) => {
       const id = requireBrandId(brandId);
       const data = await api.post<{ answer?: string; sources?: Array<{ title: string; url: string; description?: string }>; relatedPrompts?: string[] }>(
-        `/api/agent/v1/brands/${id}/perplexity-search`,
+        apiPath`/api/agent/v1/brands/${id}/perplexity-search`,
         { prompt }
       );
       const result: PerplexitySearchResult = {

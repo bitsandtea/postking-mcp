@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
+import { apiPath } from "../apiPath.js";
 
 /**
  * Billing tools — credit top-ups + subscription.
@@ -22,7 +23,7 @@ export function registerBillingTools(server: McpServer) {
     ].join(" "),
     {},
     async () => {
-      const data = await api.get<unknown>("/api/agent/v1/billing/packs");
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/packs`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -43,7 +44,7 @@ export function registerBillingTools(server: McpServer) {
         .describe("Credit pack SKU to purchase. One of: agent_4, agent_5, agent_25, agent_50."),
     },
     async ({ packSku }) => {
-      const data = await api.post<unknown>("/api/agent/v1/billing/topup", { packSku });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/billing/topup`, { packSku });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -58,7 +59,7 @@ export function registerBillingTools(server: McpServer) {
     ].join(" "),
     {},
     async () => {
-      const data = await api.get<unknown>("/api/agent/v1/billing/wallet");
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/wallet`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -73,7 +74,7 @@ export function registerBillingTools(server: McpServer) {
     ].join(" "),
     {},
     async () => {
-      const data = await api.get<unknown>("/api/agent/v1/billing/tiers");
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/tiers`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -97,7 +98,7 @@ export function registerBillingTools(server: McpServer) {
         .describe('Billing interval: "month" (default) or "year".'),
     },
     async ({ tier, interval }) => {
-      const data = await api.post<unknown>("/api/agent/v1/billing/subscribe", { tier, interval });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/billing/subscribe`, { tier, interval });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );

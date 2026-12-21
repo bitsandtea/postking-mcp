@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { languageParam } from "../languages.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerEditorTools(server: McpServer) {
   server.tool(
@@ -20,7 +21,7 @@ export function registerEditorTools(server: McpServer) {
     },
     async ({ text, voice, platform, language, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/rewrite`, {
+      const data = await api.post(apiPath`/api/agent/v1/tools/rewrite`, {
         brandId: id,
         text,
         voiceProfileId: voice,
@@ -52,7 +53,7 @@ export function registerEditorTools(server: McpServer) {
     },
     async ({ text, platform, language, voiceProfileId, bert, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language, voiceProfileId, bert });
+      const data = await api.post(apiPath`/api/agent/v1/tools/humanize`, { brandId: id, text, platform, language, voiceProfileId, bert });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };
@@ -68,7 +69,7 @@ export function registerEditorTools(server: McpServer) {
     },
     async ({ text, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/ai-check`, { brandId: id, text });
+      const data = await api.post(apiPath`/api/agent/v1/tools/ai-check`, { brandId: id, text });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
       };

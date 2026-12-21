@@ -3,6 +3,7 @@ import { PendingEmailConfirmation, isPendingAccepted } from "./pendingConfirmati
 import { deleteToken } from "./auth.js";
 import { log } from "./log.js";
 import { insufficientCreditsCostLine } from "./credits-message.js";
+import { assertSafeApiPath, type ApiPath } from "./apiPath.js";
 
 export interface AgentCreditPack {
   sku: string;
@@ -82,6 +83,8 @@ async function doFetch(
   body: BodyInit | undefined,
   start: number
 ): Promise<Response> {
+  // Last line of defence for every request (JSON and multipart): the path must stay under the allowed API prefixes.
+  assertSafeApiPath(path);
   const url = `${config.apiUrl}${path}`;
   try {
     return await fetch(url, { method, headers, ...(body !== undefined ? { body } : {}) });
@@ -242,10 +245,11 @@ export function isNetworkError(err: unknown): boolean {
 
 async function request<T>(
   method: string,
-  path: string,
+  path: ApiPath,
   body?: unknown,
   opts?: RequestOptions
 ): Promise<T> {
+  assertSafeApiPath(path);
   const { token, source } = requireToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -273,9 +277,10 @@ async function request<T>(
  */
 async function requestMultipart<T>(
   method: string,
-  path: string,
+  path: ApiPath,
   form: FormData
 ): Promise<T> {
+  assertSafeApiPath(path);
   const { token, source } = requireToken();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -292,10 +297,10 @@ async function requestMultipart<T>(
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>("POST", path, body, opts),
-  put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
-  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
-  delete: <T>(path: string) => request<T>("DELETE", path),
-  postMultipart: <T>(path: string, form: FormData) => requestMultipart<T>("POST", path, form),
+  get: <T>(path: ApiPath) => request<T>("GET", path),
+  post: <T>(path: ApiPath, body?: unknown, opts?: RequestOptions) => request<T>("POST", path, body, opts),
+  put: <T>(path: ApiPath, body?: unknown) => request<T>("PUT", path, body),
+  patch: <T>(path: ApiPath, body?: unknown) => request<T>("PATCH", path, body),
+  delete: <T>(path: ApiPath) => request<T>("DELETE", path),
+  postMultipart: <T>(path: ApiPath, form: FormData) => requestMultipart<T>("POST", path, form),
 };

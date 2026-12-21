@@ -4,6 +4,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, projectList, type Projector } from "../detail.js";
 import { languageParam } from "../languages.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerVoiceTools(server: McpServer) {
   server.tool(
@@ -12,8 +13,8 @@ export function registerVoiceTools(server: McpServer) {
     { detail: detailParam("short") },
     async ({ detail }) => {
       // Fire warmup in background so voices are ready for immediate use
-      api.post("/api/voice-profiles/warm-up").catch(() => {});
-      const data = await api.get<unknown[]>("/api/voice-profiles?slim=true");
+      api.post(apiPath`/api/voice-profiles/warm-up`).catch(() => {});
+      const data = await api.get<unknown[]>(apiPath`/api/voice-profiles?slim=true`);
       const raw = Array.isArray(data) ? data : [];
       const proj: Projector<unknown> = {
         short: (v) => ({ id: (v as any).id, name: (v as any).name }),
@@ -42,7 +43,7 @@ export function registerVoiceTools(server: McpServer) {
     },
     async ({ profileId, text, platform, language, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post(`/api/agent/v1/tools/rewrite`, {
+      const data = await api.post(apiPath`/api/agent/v1/tools/rewrite`, {
         brandId: id,
         voiceProfileId: profileId,
         text,

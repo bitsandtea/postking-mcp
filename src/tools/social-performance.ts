@@ -11,6 +11,7 @@ import {
   shapeSocialPostDetail,
   shapeSocialPosts,
 } from "./social-performance-shape.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Social performance (feature 157) — free, read-only reporting over the
@@ -53,7 +54,7 @@ export function registerSocialPerformanceTools(server: McpServer) {
       const qs = new URLSearchParams({ days: String(days) });
       if (platform) qs.set("platform", platform);
       if (sections && sections.length) qs.set("sections", sections.join(","));
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/social-performance?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/social-performance${apiQuery(qs)}`);
       return json(shapeSocialPerformance(data, detail, sections));
     }
   );
@@ -82,7 +83,7 @@ export function registerSocialPerformanceTools(server: McpServer) {
       if (to) qs.set("to", to);
       if (metrics && metrics.length) qs.set("metrics", metrics.join(","));
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/social-performance/accounts/${encodeURIComponent(accountId)}/history?${qs.toString()}`
+        apiPath`/api/agent/v1/brands/${id}/social-performance/accounts/${accountId}/history${apiQuery(qs)}`
       );
       return json(shapeAccountHistory(data, limit, detail));
     }
@@ -111,13 +112,13 @@ export function registerSocialPerformanceTools(server: McpServer) {
     async ({ postId, days, platform, accountId, sort, limit, offset, detail, brandId }) => {
       const id = requireBrandId(brandId);
       if (postId) {
-        const one = await api.get<unknown>(`/api/agent/v1/brands/${id}/social-performance/posts/${encodeURIComponent(postId)}`);
+        const one = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/social-performance/posts/${postId}`);
         return json(shapeSocialPostDetail(one, detail));
       }
       const qs = new URLSearchParams({ days: String(days), sort, limit: String(limit), offset: String(offset) });
       if (platform) qs.set("platform", platform);
       if (accountId) qs.set("accountId", accountId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/social-performance/posts?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/social-performance/posts${apiQuery(qs)}`);
       return json(shapeSocialPosts(data, detail));
     }
   );

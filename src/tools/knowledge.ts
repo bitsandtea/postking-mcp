@@ -4,6 +4,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { etaFor } from "../etas.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Knowledge Base tools.
@@ -61,8 +62,8 @@ export function registerKnowledgeTools(server: McpServer) {
       if (tag) qs.set("tag", tag);
       if (activeOnly !== undefined) qs.set("active", String(activeOnly));
       if (global !== undefined) qs.set("global", String(global));
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/knowledge${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge${suffix}`);
       // Defensive: agent-v1 may return { items: [...] } or a raw array (inner route returns array).
       const rows: Record<string, unknown>[] = Array.isArray(data)
         ? (data as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
@@ -141,7 +142,7 @@ export function registerKnowledgeTools(server: McpServer) {
       if (description !== undefined) body.description = description;
       if (tags !== undefined) body.tags = tags;
       if (isGlobal !== undefined) body.isGlobal = isGlobal;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/knowledge`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -161,7 +162,7 @@ export function registerKnowledgeTools(server: McpServer) {
     },
     async ({ itemId, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/knowledge/${itemId}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge/${itemId}`);
       const row = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       return {
         content: [
@@ -224,7 +225,7 @@ export function registerKnowledgeTools(server: McpServer) {
       if (contentType !== undefined) body.contentType = contentType;
       if (content !== undefined) body.content = content;
       if (tags !== undefined) body.tags = tags;
-      const data = await api.patch<unknown>(`/api/agent/v1/brands/${id}/knowledge/${itemId}`, body);
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge/${itemId}`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
@@ -243,7 +244,7 @@ export function registerKnowledgeTools(server: McpServer) {
     },
     async ({ itemId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.delete<unknown>(`/api/agent/v1/brands/${id}/knowledge/${itemId}`);
+      const data = await api.delete<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge/${itemId}`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data ?? { ok: true }) }] };
     }
   );

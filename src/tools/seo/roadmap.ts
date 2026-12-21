@@ -4,6 +4,7 @@ import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { detailParam, project, projectList, type Projector } from "../../detail.js";
 import { brandDashboardUrl } from "../../links.js";
+import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — content roadmap (blog topics queued for writing) CRUD + stats.
@@ -136,7 +137,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
       if (merged.length > 0) body.clusterIds = merged;
       if (languageCode !== undefined) body.languageCode = languageCode;
       const data = await api.post<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap/generate`,
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap/generate`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -175,9 +176,9 @@ export function registerSeoRoadmapTools(server: McpServer) {
       if (priority) params.set("priority", priority);
       if (clusterId) params.set("clusterId", clusterId);
       const query = params.toString();
-      const qs = query ? `?${query}` : "";
+      const qs = apiQuery(query);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap${qs}`
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap${qs}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const rawItems = Array.isArray(raw.items) ? raw.items
@@ -210,7 +211,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
     async ({ itemId, detail, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`
       );
       const raw = data != null && typeof data === "object" ? (data as Record<string, unknown>) : {} as Record<string, unknown>;
       const result = project(detail, raw, getRoadmapItemProj);
@@ -246,7 +247,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
       if (action !== undefined) body.action = action;
       if (status !== undefined) body.status = status;
       const data = await api.patch<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`,
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -287,7 +288,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
       if (type !== undefined) body.type = type;
       if (pageType !== undefined) body.pageType = pageType;
       if (key !== undefined) body.key = key;
-      const data = await api.post<unknown>(`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}/brief`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}/brief`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -304,7 +305,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
     async ({ itemId, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.delete<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap/${itemId}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -318,7 +319,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/seo/roadmap/stats`
+        apiPath`/api/agent/v1/brands/${id}/seo/roadmap/stats`
       );
       const dashboardUrl = brandDashboardUrl(id, "seo_briefs");
       return { content: [{ type: "text" as const, text: JSON.stringify({ ...((data != null && typeof data === "object") ? data as Record<string, unknown> : { data }), dashboardUrl }, null, 2) }] };

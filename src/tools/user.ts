@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { api } from "../client.js";
 import { config, getTokenWithSource, getTransport, toPublicTokenSource } from "../config.js";
 import { detailParam, project, type Projector } from "../detail.js";
+import { apiPath } from "../apiPath.js";
 
 export function registerUserTools(server: McpServer) {
   server.tool(
@@ -15,7 +16,7 @@ export function registerUserTools(server: McpServer) {
         freeTierRemaining: number | null;
         freeTierUsed: number | null;
         freeTierCap: number;
-      }>("/api/agent/v1/me");
+      }>(apiPath`/api/agent/v1/me`);
       const proj: Projector<typeof data> = {
         short: (d) => ({ credits: d.credits, isPaid: d.isPaid }),
         medium: (d) => ({

@@ -12,6 +12,7 @@ import {
   savePendingLogin,
   type PendingLogin,
 } from "../pendingLogin.js";
+import { apiPath } from "../apiPath.js";
 
 const MCP_REMOTE_URL = "https://mcp.postking.app/mcp";
 
@@ -128,7 +129,7 @@ export function registerAuthTools(server: McpServer) {
       const existing = getToken();
       if (existing) {
         try {
-          const me = await api.get<{ email?: string }>("/api/agent/v1/me");
+          const me = await api.get<{ email?: string }>(apiPath`/api/agent/v1/me`);
           const asEmail = me.email ? ` as ${me.email}` : "";
           return {
             content: [{
@@ -275,7 +276,7 @@ export function registerAuthTools(server: McpServer) {
     {},
     async () => {
       const tokenResult = getTokenWithSource();
-      const data = await api.get<Record<string, unknown>>("/api/agent/v1/me");
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/me`);
       const tokenSource = tokenResult ? toPublicTokenSource(tokenResult.source) : null;
       return {
         content: [{ type: "text" as const, text: JSON.stringify({ ...data, tokenSource }, null, 2) }],

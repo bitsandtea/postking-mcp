@@ -20,6 +20,7 @@ import { redirectNote, redirectToParam, robotsParam, withRedirectTo, warningsNot
 import { toUrlSegment } from "../sidePageSlug.js";
 import { jsonValue, jsonObject, buildJsonValue } from "../jsonValue.js";
 import { fetchBundleFiles, BundleFetchError, type BundleManifestFile } from "../bundleImport.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -397,7 +398,7 @@ export function registerLpTools(server: McpServer) {
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/brands/${id}/landing-pages`
+        apiPath`/api/agent/v1/brands/${id}/landing-pages`
       );
       const pages: LpListItem[] = Array.isArray(raw["landingPages"])
         ? (raw["landingPages"] as LpListItem[])
@@ -437,8 +438,8 @@ export function registerLpTools(server: McpServer) {
     async ({ topic, slug, instructions, voiceProfileId, language, brandId }) => {
       const id = requireBrandId(brandId);
       const pageSlug = slug ?? topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-      await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/landing-pages`, { slug: pageSlug, brandId: id, name: topic });
-      const genData = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${pageSlug}/generate`, {
+      await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/landing-pages`, { slug: pageSlug, brandId: id, name: topic });
+      const genData = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${pageSlug}/generate`, {
         instructions: instructions ?? topic,
         voiceProfileId,
         // Left off the body entirely when unset so the brand default applies.
@@ -495,7 +496,7 @@ export function registerLpTools(server: McpServer) {
       if (convertExistingSlug !== undefined) body.convertExistingSlug = convertExistingSlug;
       if (createMissingSidePages !== undefined) body.createMissingSidePages = createMissingSidePages;
       try {
-        const data = await api.post<RawHtmlImportResult>("/api/agent/v1/landing-pages/import-html", body);
+        const data = await api.post<RawHtmlImportResult>(apiPath`/api/agent/v1/landing-pages/import-html`, body);
         const result: Record<string, unknown> = { landingPage: data.landingPage, report: data.report };
         if (id) result.dashboardUrl = brandDashboardUrl(id, "landing_pages");
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
@@ -589,7 +590,7 @@ export function registerLpTools(server: McpServer) {
       if (createMissingSidePages !== undefined) form.append("createMissingSidePages", String(createMissingSidePages));
 
       try {
-        const data = await api.postMultipart<RawHtmlImportResult>("/api/agent/v1/landing-pages/import-html-bundle", form);
+        const data = await api.postMultipart<RawHtmlImportResult>(apiPath`/api/agent/v1/landing-pages/import-html-bundle`, form);
         const result: Record<string, unknown> = { landingPage: data.landingPage, report: data.report };
         if (id) result.dashboardUrl = brandDashboardUrl(id, "landing_pages");
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
@@ -659,7 +660,7 @@ export function registerLpTools(server: McpServer) {
       detail: detailParam("full"),
     },
     async ({ slug, detail }) => {
-      const raw = await api.get<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}`);
+      const raw = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}`);
       const p = (raw["landingPage"] !== undefined ? raw["landingPage"] : raw) as LpDetail;
       const proj = {
         short: (row: LpDetail) => pick(row, ["id", "slug", "name", "status"]),
@@ -688,7 +689,7 @@ export function registerLpTools(server: McpServer) {
       robots: robotsParam.optional(),
     },
     async ({ slug, title, instructions, robots }) => {
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}`, {
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}`, {
         // Server field is `name` (LP PUT renames via `name`); `title` was never read.
         name: title,
         instructions,
@@ -718,7 +719,7 @@ export function registerLpTools(server: McpServer) {
       if (voiceProfileId) body.voiceProfileId = voiceProfileId;
       if (instructions) body.instructions = instructions;
       if (language) body.language = language;
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/generate`, body);
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/generate`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -744,7 +745,7 @@ export function registerLpTools(server: McpServer) {
       if (voiceProfileId) body.voiceProfileId = voiceProfileId;
       if (instructions) body.instructions = instructions;
       if (language) body.language = language;
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/convert-to-sections`, body);
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/convert-to-sections`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -803,7 +804,7 @@ export function registerLpTools(server: McpServer) {
       // connection never creates (and charges) a second edit session.
       const idempotencyKey = randomUUID();
       const post = () =>
-        api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/ai-edit`, body, {
+        api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/ai-edit`, body, {
           headers: { "Idempotency-Key": idempotencyKey },
         });
       let data: Record<string, unknown>;
@@ -835,7 +836,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, operationId, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/ai-edit/status/${operationId}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/ai-edit/status/${operationId}`
       );
       const p = raw as VibeEditStatus;
       const proj = {
@@ -913,7 +914,7 @@ export function registerLpTools(server: McpServer) {
       if (description !== undefined) body.description = description;
       try {
         const data = await api.post<ApplyVibeEditResult>(
-          `/api/agent/v1/landing-pages/${slug}/ai-edit/session/${operationId}/apply`,
+          apiPath`/api/agent/v1/landing-pages/${slug}/ai-edit/session/${operationId}/apply`,
           body
         );
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1009,7 +1010,7 @@ export function registerLpTools(server: McpServer) {
       if (baseVersionId !== undefined) body.baseVersionId = baseVersionId;
       if (humanize !== undefined) body.humanize = humanize;
       try {
-        const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/update`, body);
+        const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/update`, body);
         return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         // A stale baseVersionId comes back as the agent envelope with
@@ -1073,7 +1074,7 @@ export function registerLpTools(server: McpServer) {
       if (sectionOrder !== undefined) {
         try {
           orderResult = await api.patch<Record<string, unknown>>(
-            `/api/agent/v1/landing-pages/${slug}/section-order`,
+            apiPath`/api/agent/v1/landing-pages/${slug}/section-order`,
             { sectionOrder }
           );
         } catch (err) {
@@ -1087,7 +1088,7 @@ export function registerLpTools(server: McpServer) {
       if (sectionVisibility !== undefined) {
         try {
           visibilityResult = await api.patch<Record<string, unknown>>(
-            `/api/agent/v1/landing-pages/${slug}/section-visibility`,
+            apiPath`/api/agent/v1/landing-pages/${slug}/section-visibility`,
             { sections: sectionVisibility }
           );
         } catch (err) {
@@ -1143,7 +1144,7 @@ export function registerLpTools(server: McpServer) {
       if (Object.keys(body).length === 0) {
         return { content: [{ type: "text" as const, text: "No fields to update. Pass at least one of: distribution, siteBaseUrl, sidePagePattern, trailingSlash." }] };
       }
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/distribution`, body);
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/distribution`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -1166,7 +1167,7 @@ export function registerLpTools(server: McpServer) {
         throw new Error("Provide domainId (preferred) or domain.");
       }
       try {
-        const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/domain/connect`, {
+        const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/domain/connect`, {
           domainId,
           domain,
         });
@@ -1203,7 +1204,7 @@ export function registerLpTools(server: McpServer) {
       slug: z.string().describe("Landing page slug"),
     },
     async ({ slug }) => {
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/publish`);
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/publish`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -1218,7 +1219,7 @@ export function registerLpTools(server: McpServer) {
       redirectTo: z.string().optional().describe("Where the LP's root URL should go once deleted: a URL or /path (301), or \"gone\" (410). Omitted or \"none\" = no redirect (404)."),
     },
     async ({ slug, redirectTo }) => {
-      const data = await api.delete(withRedirectTo(`/api/agent/v1/landing-pages/${slug}`, redirectTo));
+      const data = await api.delete(withRedirectTo(apiPath`/api/agent/v1/landing-pages/${slug}`, redirectTo));
       return {
         content: [{ type: "text" as const, text: `Landing page "${slug}" deleted. ${redirectNote(data)}${warningsNote(data)}` }],
       };
@@ -1234,7 +1235,7 @@ export function registerLpTools(server: McpServer) {
       detail: detailParam("full"),
     },
     async ({ slug, detail }) => {
-      const raw = await api.get<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/draft`);
+      const raw = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/draft`);
       const p = raw as LpDraft;
       const proj = {
         short: (row: LpDraft) => lpDraftHeader(slug, row),
@@ -1258,7 +1259,7 @@ export function registerLpTools(server: McpServer) {
       detail: detailParam("short"),
     },
     async ({ slug, detail }) => {
-      const raw = await api.get<Record<string, unknown>>(`/api/agent/v1/landing-pages/${slug}/versions`);
+      const raw = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/versions`);
       const versions: LpVersionItem[] = Array.isArray(raw)
         ? (raw as unknown as LpVersionItem[])
         : Array.isArray(raw["versions"])
@@ -1290,7 +1291,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, versionId, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/versions/${versionId}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/versions/${versionId}`
       );
       const p = raw as LpVersionDetail;
       const proj = {
@@ -1316,7 +1317,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, versionId }) => {
       const data = await api.put<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/versions/${versionId}`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/versions/${versionId}`,
         { action: "make-current" }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1333,7 +1334,7 @@ export function registerLpTools(server: McpServer) {
       confirm: z.literal(true).describe("Must be true to confirm deletion"),
     },
     async ({ slug, versionId }) => {
-      await api.delete(`/api/agent/v1/landing-pages/${slug}/versions/${versionId}`);
+      await api.delete(apiPath`/api/agent/v1/landing-pages/${slug}/versions/${versionId}`);
       return {
         content: [{ type: "text" as const, text: `Version ${versionId} deleted from "${slug}".` }],
       };
@@ -1352,7 +1353,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages`
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages`
       );
       const pages: SidePageItem[] = Array.isArray(raw["sidePages"])
         ? (raw["sidePages"] as SidePageItem[])
@@ -1514,7 +1515,7 @@ export function registerLpTools(server: McpServer) {
       if (roadmapItemId !== undefined) body.roadmapItemId = roadmapItemId;
       if (language) body.language = language;
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/generate`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/generate`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1575,7 +1576,7 @@ export function registerLpTools(server: McpServer) {
       if (voiceProfileId !== undefined) body.voiceProfileId = voiceProfileId;
       if (autoAssignAssets !== undefined) body.autoAssignAssets = autoAssignAssets;
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/import-html`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/import-html`,
         body
       );
       const out: Record<string, unknown> = { ...data };
@@ -1602,7 +1603,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`
       );
       const p = (raw["sidePage"] !== undefined ? raw["sidePage"] : raw) as SidePageDetail;
       const proj = {
@@ -1737,7 +1738,7 @@ export function registerLpTools(server: McpServer) {
         let currentHtmlContent: string | undefined;
         if (title === undefined || htmlContent === undefined) {
           const current = await api.get<Record<string, unknown>>(
-            `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`
+            apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`
           );
           const currentOverrides = (current["overrides"] ?? {}) as Record<string, unknown>;
           currentTitle = typeof currentOverrides["title"] === "string" ? (currentOverrides["title"] as string) : undefined;
@@ -1750,7 +1751,7 @@ export function registerLpTools(server: McpServer) {
         };
       }
       const data = await api.patch<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1773,7 +1774,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, redirectTo }) => {
       const data = await api.delete(
-        withRedirectTo(`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`, redirectTo)
+        withRedirectTo(apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}`, redirectTo)
       );
       return {
         content: [
@@ -1849,7 +1850,7 @@ export function registerLpTools(server: McpServer) {
       if (language) body.language = language;
       if (humanize !== undefined) body.humanize = humanize;
       const data = await api.patch<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/section`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/section`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1872,7 +1873,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, published, redirectTo }) => {
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/state`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/state`,
         { published, redirectTo }
       );
       const note = published ? "" : `\n${redirectNote(data)}${warningsNote(data)}`;
@@ -1915,7 +1916,7 @@ export function registerLpTools(server: McpServer) {
         ? { pages: pages.map((p) => ({ slug: p.sideKey, label: p.label })) }
         : { sidePageSlug: sideKey, label };
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/footer-labels`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/footer-labels`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -1937,7 +1938,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions`
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions`
       );
       const versions: SidePageVersionItem[] = Array.isArray(raw["versions"])
         ? (raw["versions"] as SidePageVersionItem[])
@@ -1980,7 +1981,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, versionId, detail }) => {
       const raw = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`
       );
       const p = raw as SidePageVersionDetail;
       const proj = {
@@ -2014,7 +2015,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, sideKey, versionId }) => {
       const data = await api.put<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`,
         { action: "restore" }
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -2036,7 +2037,7 @@ export function registerLpTools(server: McpServer) {
       confirm: z.literal(true).describe("Must be true to confirm deletion"),
     },
     async ({ slug, sideKey, versionId }) => {
-      await api.delete(`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`);
+      await api.delete(apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`);
       return {
         content: [
           { type: "text" as const, text: `Version ${versionId} deleted from side page "${sideKey}" on "${slug}".` },
@@ -2060,9 +2061,9 @@ export function registerLpTools(server: McpServer) {
       const qs = new URLSearchParams();
       if (sidePageSlug !== undefined) qs.set("sidePageSlug", sidePageSlug);
       if (pageKey !== undefined) qs.set("pageKey", pageKey);
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const suffix = apiQuery(qs);
       const data = await api.get<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/assets/slots${suffix}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/assets/slots${suffix}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
@@ -2089,7 +2090,7 @@ export function registerLpTools(server: McpServer) {
       if (pageKey !== undefined) body.pageKey = pageKey;
       if (clear !== undefined) body.clear = clear;
       const data = await api.post<Record<string, unknown>>(
-        `/api/agent/v1/landing-pages/${slug}/assets/assign`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/assets/assign`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -2110,7 +2111,7 @@ export function registerLpTools(server: McpServer) {
       slug: z.string().describe("Landing page slug"),
     },
     async ({ slug }) => {
-      const data = await api.get<unknown>(`/api/agent/v1/landing-pages/${slug}/translations`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/landing-pages/${slug}/translations`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -2132,7 +2133,7 @@ export function registerLpTools(server: McpServer) {
         ),
     },
     async ({ slug, language }) => {
-      const data = await api.post<unknown>(`/api/agent/v1/landing-pages/${slug}/translations`, { language });
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/landing-pages/${slug}/translations`, { language });
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -2156,7 +2157,7 @@ export function registerLpTools(server: McpServer) {
       publish: z.boolean().optional().describe("Publish translated pages whose source is published. Default false (drafts)."),
     },
     async ({ slug, ...body }) => {
-      const data = await api.post<unknown>(`/api/agent/v1/landing-pages/${slug}/side-pages/translations`, body);
+      const data = await api.post<unknown>(apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/translations`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -2176,7 +2177,7 @@ export function registerLpTools(server: McpServer) {
     },
     async ({ slug, language }) => {
       const data = await api.get<unknown>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/translations?language=${encodeURIComponent(language)}`
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/translations?language=${language}`
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }

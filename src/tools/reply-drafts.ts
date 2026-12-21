@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Reply drafts (feature 151): queue a Reddit comment / Quora answer for the
@@ -45,7 +46,7 @@ export function registerReplyDraftTools(server: McpServer) {
     },
     async ({ platform, threadUrl, body, humanize, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<{ draft?: { ruleCheck?: { note?: string | null } } | null; humanized?: boolean }>(`/api/agent/v1/brands/${id}/reply-drafts`, {
+      const data = await api.post<{ draft?: { ruleCheck?: { note?: string | null } } | null; humanized?: boolean }>(apiPath`/api/agent/v1/brands/${id}/reply-drafts`, {
         platform,
         threadUrl,
         body,
@@ -86,7 +87,7 @@ export function registerReplyDraftTools(server: McpServer) {
       if (status) parts.push(`status=${Array.isArray(status) ? status.join(",") : status}`);
       if (limit !== undefined) parts.push(`limit=${limit}`);
       const query = parts.join("&");
-      const data = await api.get<{ drafts?: unknown[] }>(`/api/agent/v1/brands/${id}/reply-drafts${query ? `?${query}` : ""}`);
+      const data = await api.get<{ drafts?: unknown[] }>(apiPath`/api/agent/v1/brands/${id}/reply-drafts${apiQuery(query)}`);
       const drafts = data?.drafts ?? [];
       return json({ count: drafts.length, drafts });
     }
@@ -103,7 +104,7 @@ export function registerReplyDraftTools(server: McpServer) {
       draftId: z.string().min(1).describe("Draft id from reply_draft_create or reply_drafts_list."),
     },
     async ({ draftId }) => {
-      const data = await api.delete<{ draft?: unknown }>(`/api/agent/v1/reply-drafts/${encodeURIComponent(draftId)}`);
+      const data = await api.delete<{ draft?: unknown }>(apiPath`/api/agent/v1/reply-drafts/${draftId}`);
       return json({ cancelled: true, draft: data?.draft ?? null });
     }
   );
@@ -128,7 +129,7 @@ export function registerReplyDraftTools(server: McpServer) {
     },
     async ({ id, body, humanize }) => {
       const data = await api.patch<{ draft?: unknown; humanized?: boolean; ruleCheck?: { note?: string | null } | null }>(
-        `/api/agent/v1/reply-drafts/${encodeURIComponent(id)}`,
+        apiPath`/api/agent/v1/reply-drafts/${id}`,
         { body, ...(humanize ? { humanize: true } : {}) }
       );
       const note = data?.ruleCheck?.note;
@@ -158,8 +159,9 @@ export function registerReplyDraftTools(server: McpServer) {
     },
     async ({ days, account, brandId }) => {
       const id = requireBrandId(brandId);
-      const acc = account?.trim() ? `&account=${encodeURIComponent(account.trim())}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/reddit/performance?days=${days ?? 7}${acc}`);
+      const perfQuery = new URLSearchParams({ days: String(days ?? 7) });
+      if (account?.trim()) perfQuery.set("account", account.trim());
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/performance${apiQuery(perfQuery)}`);
       return json(data);
     }
   );

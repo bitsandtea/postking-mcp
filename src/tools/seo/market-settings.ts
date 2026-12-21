@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
+import { apiPath } from "../../apiPath.js";
 
 /**
  * SEO Market/Language Targeting (feature 96, widened to v2 multi-language by
@@ -70,7 +71,7 @@ export function registerSeoMarketSettingsTools(server: McpServer) {
     },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/seo/market-settings`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/market-settings`);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );
@@ -131,7 +132,7 @@ export function registerSeoMarketSettingsTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const body: Record<string, unknown> = { markets };
       if (confirmDropLanguages !== undefined) body.confirmDropLanguages = confirmDropLanguages;
-      const data = await api.put<unknown>(`/api/agent/v1/brands/${id}/seo/market-settings`, body);
+      const data = await api.put<unknown>(apiPath`/api/agent/v1/brands/${id}/seo/market-settings`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
     }
   );

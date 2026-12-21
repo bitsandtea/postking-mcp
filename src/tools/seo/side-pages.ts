@@ -7,6 +7,7 @@ import { etaFor } from "../../etas.js";
 import { config } from "../../config.js";
 import { derivedJobFields } from "../jobs.js";
 import { languageParam } from "../../languages.js";
+import { apiPath } from "../../apiPath.js";
 
 /**
  * SEO / GEO flow — side-page generation linked to a cluster/brief, and
@@ -149,7 +150,7 @@ export function registerSeoSidePageTools(server: McpServer) {
       if (roadmapItemId !== undefined) body.roadmapItemId = roadmapItemId;
       if (language) body.language = language;
       const data = await api.post<unknown>(
-        `/api/agent/v1/landing-pages/${slug}/side-pages/generate`,
+        apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/generate`,
         body
       );
       return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -236,7 +237,7 @@ export function registerSeoSidePageTools(server: McpServer) {
       if (voiceProfileId !== undefined) body.voiceProfileId = voiceProfileId;
 
       const created = await api.post<{ operationId: string; status?: string; webUrl?: string }>(
-        `/api/agent/v1/brands/${id}/comparison-pages`,
+        apiPath`/api/agent/v1/brands/${id}/comparison-pages`,
         body
       );
       const operationId = created.operationId;
@@ -254,7 +255,7 @@ export function registerSeoSidePageTools(server: McpServer) {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         await new Promise<void>((r) => setTimeout(r, config.pollIntervalMs));
         op = await api.get<Record<string, unknown>>(
-          `/api/agent/v1/brands/${id}/operations/${operationId}`
+          apiPath`/api/agent/v1/brands/${id}/operations/${operationId}`
         );
         const { done, summary } = derivedJobFields(op);
         if (done) {

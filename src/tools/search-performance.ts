@@ -17,6 +17,7 @@ import {
 } from "./search-performance-shape.js";
 import { registerIndexStatusTools } from "./index-status.js";
 import { registerSearchGoogleAiTool } from "./search-google-ai.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
  * Search Performance + AI Visibility — read-only reporting surface over the
@@ -114,8 +115,8 @@ export function registerSearchPerformanceTools(server: McpServer) {
       if (provider) qs.set("provider", provider);
       if (origin) qs.set("origin", origin);
       if (host) qs.set("host", host);
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance${suffix}`);
       const result = shapeSearchPerformance(data, { days, provider, sections, limit, offset, granularity, detail });
       result.dashboardUrl = brandDashboardUrl(id, "search_performance");
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -160,8 +161,8 @@ export function registerSearchPerformanceTools(server: McpServer) {
       const qs = new URLSearchParams();
       qs.set("days", String(days));
       if (market) qs.set("market", market);
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/ai-visibility${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-visibility${suffix}`);
       const result = shapeAiVisibility(data, { days, market: market ?? null, limit, detail, sections });
       result.dashboardUrl = brandDashboardUrl(id, "search_performance");
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
@@ -183,7 +184,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
     },
     async ({ limit, detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/ai-citations`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/ai-citations`);
       const raw = asObj(data);
       const dailyRows = asRows(raw.daily);
       const dailySliced = dailyRows.slice(-limit);
@@ -242,8 +243,8 @@ export function registerSearchPerformanceTools(server: McpServer) {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams();
       qs.set("days", String(days));
-      const suffix = `?${qs.toString()}`;
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/worklist${suffix}`);
+      const suffix = apiQuery(qs);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/worklist${suffix}`);
       const rawObj = asObj(data);
       const rows = Array.isArray(data) ? asRows(data) : asRows(rawObj.items ?? rawObj.worklist);
       const sliced = rows.slice(0, limit);
@@ -287,7 +288,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
       qs.set("days", String(days));
       if (host) qs.set("host", host);
       if (path) qs.set("path", path);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/page-journey?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/page-journey${apiQuery(qs)}`);
       const result: Record<string, unknown> = { ...asObj(data) };
       const totals: Record<string, number> = {};
       for (const key of ["sections", "ctas", "pages"] as const) {
@@ -324,7 +325,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
     async ({ url, days, limit, offset, brandId }) => {
       const id = requireBrandId(brandId);
       const qs = new URLSearchParams({ url, days: String(days), limit: String(limit), offset: String(offset) });
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-performance/page?${qs.toString()}`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-performance/page${apiQuery(qs)}`);
       const result: Record<string, unknown> = { ...asObj(data), dashboardUrl: brandDashboardUrl(id, "search_performance") };
       const queriesTotal = result.queriesTotal;
       if (typeof queriesTotal === "number") {
@@ -354,7 +355,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
     },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/search-sources`);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/search-sources`);
       const raw = asObj(data);
       const rows = asRows(raw.connections);
       const result = {

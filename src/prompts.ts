@@ -68,7 +68,7 @@ Ready to start? I'll call \`health\` now to check your login state and follow it
 
 **What I'll do:**
 1. Call \`check_social_accounts\` — shows all connected and disconnected platforms for your active brand
-2. Need to connect a specific platform? Call \`generate_connect_link\` with \`platform\` = linkedin | x | instagram | threads | facebook — returns a magic link that autostarts that platform's OAuth.
+2. Need to connect a specific platform? Call \`generate_connect_link\` with \`platform\` = linkedin | x | instagram | threads | facebook — returns a sign-in link that opens the connect-accounts page and starts that platform's OAuth once the user is signed in.
 3. Or pass no platform to get a generic link to the dashboard connect page.
 4. After connecting in the browser, I can call \`check_social_accounts\` again to confirm.
 

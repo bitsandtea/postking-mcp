@@ -7,6 +7,7 @@ import { config } from "../config.js";
 import { detailParam, project, projectList, type Projector } from "../detail.js";
 import { generateSessionUrl, postDetailUrl, visualEditorUrl } from "../links.js";
 import { languageParam } from "../languages.js";
+import { apiPath, apiQuery } from "../apiPath.js";
 
 const PLATFORMS = ["x", "linkedin", "instagram", "threads", "facebook"] as const;
 
@@ -186,7 +187,7 @@ export function registerPostTools(server: McpServer) {
       const customTheme = typeof theme === "string" && theme.trim().length > 0 ? theme.trim() : undefined;
 
       const resp = await api.post<{ postId: string; sessionId?: string; pollUrl?: string; warnings?: string[] }>(
-        `/api/agent/v1/brands/${id}/posts/generate`,
+        apiPath`/api/agent/v1/brands/${id}/posts/generate`,
         {
           medium: platform,
           variationCount: variations,
@@ -211,7 +212,7 @@ export function registerPostTools(server: McpServer) {
       let completed = false;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         await new Promise<void>((r) => setTimeout(r, config.pollIntervalMs));
-        post = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`);
+        post = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`);
         const inner = (post.post ?? post) as Record<string, unknown>;
         const opStatus = inner.operationStatus as string | null | undefined;
         if (opStatus === "FAILED") {
@@ -252,8 +253,8 @@ export function registerPostTools(server: McpServer) {
       const inner = (post.post ?? post) as Record<string, unknown>;
       let visuals: { bestPick?: Record<string, unknown>; options?: Record<string, unknown>[]; note: string } | undefined;
       try {
-        await api.post(`/api/agent/v1/posts/${postId}/visuals/regenerate`, { loadExternal: true });
-        const catalog = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/visuals`);
+        await api.post(apiPath`/api/agent/v1/posts/${postId}/visuals/regenerate`, { loadExternal: true });
+        const catalog = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/visuals`);
         visuals = summarizeVisuals(catalog);
       } catch {
         // visual options are best-effort; never block returning the generated content
@@ -311,7 +312,7 @@ export function registerPostTools(server: McpServer) {
     },
     async ({ platform, days, frequency, postsPerDay, times, voice, language, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/posts/generate-batch`, {
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/posts/generate-batch`, {
         platform,
         days,
         frequency,
@@ -357,7 +358,7 @@ export function registerPostTools(server: McpServer) {
     },
     async ({ platforms, content, scheduledAt, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<any>(`/api/agent/v1/brands/${id}/posts/manual`, {
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/posts/manual`, {
         content,
         platforms,
         postType: scheduledAt ? "scheduled" : "queue",
@@ -416,8 +417,8 @@ export function registerPostTools(server: McpServer) {
       if (createdFrom) params.set("createdFrom", createdFrom);
       if (createdTo) params.set("createdTo", createdTo);
       if (sort) params.set("sort", sort);
-      const qs = params.toString() ? `?${params}` : "";
-      const data = await api.get<unknown>(`/api/agent/v1/brands/${id}/posts${qs}`);
+      const qs = apiQuery(params);
+      const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/posts${qs}`);
       const posts = unwrapPosts(data);
       const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const pagination = raw.pagination && typeof raw.pagination === "object" ? raw.pagination : undefined;
@@ -444,7 +445,7 @@ export function registerPostTools(server: McpServer) {
       includeOriginal: z.boolean().optional().default(false).describe("Include the pre-voice-rewrite original draft (originalContent). Default false — you normally want the rewritten voice content."),
     },
     async ({ postId, detail, includeOriginal }) => {
-      const data = await api.get<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`);
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`);
       const raw = data as Record<string, unknown>;
       const post = (raw.post && typeof raw.post === "object" ? raw.post : raw) as Record<string, unknown>;
       const projected = project(detail, post, postProjector) as Record<string, unknown>;
@@ -492,7 +493,7 @@ export function registerPostTools(server: McpServer) {
     async ({ postId, scheduledAt, timezone, override }) => {
       let data: Record<string, unknown>;
       try {
-        data = await api.post<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/approve`, {
+        data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/approve`, {
           postAt: scheduledAt,
           userTimezone: timezone,
           ...(override ? { override: true } : {}),
@@ -541,7 +542,7 @@ export function registerPostTools(server: McpServer) {
       scheduledAt: z.string().datetime().describe("New future ISO 8601 UTC datetime"),
     },
     async ({ postId, scheduledAt }) => {
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`, { scheduledAt });
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { scheduledAt });
       const d = data && typeof data === "object" ? data as Record<string, unknown> : {};
       const inner = (d.post && typeof d.post === "object" ? d.post : d) as Record<string, unknown>;
       const confirmation: Record<string, unknown> = {
@@ -570,7 +571,7 @@ export function registerPostTools(server: McpServer) {
       content: z.string().min(1).describe("The full new post text"),
     },
     async ({ postId, content }) => {
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`, { content });
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { content });
       const d = data && typeof data === "object" ? data as Record<string, unknown> : {};
       const inner = (d.post && typeof d.post === "object" ? d.post : d) as Record<string, unknown>;
       const confirmation: Record<string, unknown> = {
@@ -601,7 +602,7 @@ export function registerPostTools(server: McpServer) {
       timezone: z.string().optional().describe("User timezone, e.g. 'America/New_York'"),
     },
     async ({ postId, scheduledAt, timezone }) => {
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/posts/${postId}/approve`, {
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/approve`, {
         postAt: scheduledAt,
         userTimezone: timezone,
       });
@@ -641,7 +642,7 @@ export function registerPostTools(server: McpServer) {
     },
     async ({ replyTo, content, postType, scheduledAt, timezone, postingAccountId, brandId }) => {
       const id = requireBrandId(brandId);
-      const data = await api.post<Record<string, unknown>>(`/api/agent/v1/brands/${id}/posts/x-reply`, {
+      const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/brands/${id}/posts/x-reply`, {
         replyTo,
         content,
         postType,
@@ -672,7 +673,7 @@ export function registerPostTools(server: McpServer) {
       postId: z.string().describe("Post ID to cancel"),
     },
     async ({ postId }) => {
-      const data = await api.patch<Record<string, unknown>>(`/api/agent/v1/posts/${postId}`, { action: "cancel" });
+      const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { action: "cancel" });
       const d = data && typeof data === "object" ? data as Record<string, unknown> : {};
       const inner = (d.post && typeof d.post === "object" ? d.post : d) as Record<string, unknown>;
       return {
@@ -687,7 +688,7 @@ export function registerPostTools(server: McpServer) {
     "Cancel and delete a post regardless of its current status (draft, scheduled, or posted).",
     { postId: z.string().describe("Post ID to delete") },
     async ({ postId }) => {
-      await api.delete(`/api/agent/v1/posts/${postId}`);
+      await api.delete(apiPath`/api/agent/v1/posts/${postId}`);
       return {
         content: [{ type: "text" as const, text: `Post ${postId} deleted.` }],
       };
@@ -708,7 +709,7 @@ export function registerPostTools(server: McpServer) {
       const from = new Date().toISOString();
       const to = new Date(Date.now() + days * 86_400_000).toISOString();
       const data = await api.get<unknown>(
-        `/api/agent/v1/brands/${id}/posts?status=scheduled&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=200`
+        apiPath`/api/agent/v1/brands/${id}/posts?status=scheduled&from=${from}&to=${to}&limit=200`
       );
       const posts = unwrapPosts(data);
       return {
