@@ -24,6 +24,8 @@ export interface IntrospectionResult {
 export interface CacheEntry {
   result: IntrospectionResult;
   cachedAt: number;
+  /** OAuth audience, checked per request; absent for API keys, which have none. */
+  audience?: string[];
 }
 
 interface IntrospectionResponse {
@@ -92,6 +94,13 @@ function isExpired(entry: CacheEntry): boolean {
   return Date.now() - entry.cachedAt > CACHE_TTL_MS;
 }
 
+/** `audience` undefined means an API key, which is not audience-bound. */
+function assertAudience(audience: string[] | undefined, resource: string): void {
+  if (audience && !audience.includes(resource)) {
+    throw Object.assign(new Error(`Token audience does not include this resource (${resource})`), { status: 401 });
+  }
+}
+
 /**
  * Introspect a bearer token against the PostKing API.
  *
@@ -102,7 +111,11 @@ function isExpired(entry: CacheEntry): boolean {
  * Returns the introspection result on success.
  * `fresh` skips the cache, for when a just-granted brand must be visible.
  */
-export async function introspectToken(token: string, opts: { fresh?: boolean } = {}): Promise<IntrospectionResult> {
+export async function introspectToken(
+  token: string,
+  opts: { fresh?: boolean; resource?: string } = {}
+): Promise<IntrospectionResult> {
+  const resource = opts.resource ?? oauthConfig.resourceUri;
   const hash = tokenHash(token);
 
   const cached = opts.fresh ? undefined : cache.get(hash);
@@ -114,6 +127,8 @@ export async function introspectToken(token: string, opts: { fresh?: boolean } =
       cache.delete(hash);
       // Fall through to fresh introspection below.
     } else {
+      // The same token may be presented on another path: check the audience every time.
+      assertAudience(cached.audience, resource);
       return cached.result;
     }
   }
@@ -173,16 +188,8 @@ export async function introspectToken(token: string, opts: { fresh?: boolean } =
 
   // Audience check — fail CLOSED (RFC 8707): absent aud is a rejection, not a pass.
   // API keys are not audience-bound; they are validated server-side per request.
-  if (!isApiKey) {
-    const resourceUri = oauthConfig.resourceUri;
-    const audList = Array.isArray(data.aud) ? data.aud : data.aud ? [data.aud] : [];
-    if (!audList.includes(resourceUri)) {
-      throw Object.assign(
-        new Error(`Token audience does not include this resource (${resourceUri})`),
-        { status: 401 }
-      );
-    }
-  }
+  const audience = isApiKey ? undefined : Array.isArray(data.aud) ? data.aud : data.aud ? [data.aud] : [];
+  assertAudience(audience, resource);
 
   const result: IntrospectionResult = {
     sub: data.sub ?? "",
@@ -194,6 +201,6 @@ export async function introspectToken(token: string, opts: { fresh?: boolean } =
     exp: data.exp ?? Number.POSITIVE_INFINITY,
   };
 
-  cacheSet(hash, { result, cachedAt: Date.now() });
+  cacheSet(hash, { result, cachedAt: Date.now(), audience });
   return result;
 }

@@ -16,6 +16,13 @@ import { LITE_INSTRUCTIONS, createLiteHandlers } from "./lite.js";
 import { setSessionToken } from "./config.js";
 import { log, redactForLog } from "./log.js";
 import { annotationsFor } from "./toolAnnotations.js";
+import {
+  CHATGPT_HIDDEN_TOOLS,
+  CHATGPT_INSTRUCTIONS,
+  chatgptDescription,
+  chatgptError,
+  chatgptResult,
+} from "./chatgpt.js";
 import { registerAuthTools } from "./tools/auth.js";
 import { registerBrandTools } from "./tools/brand.js";
 import { registerWebsiteLinksTools } from "./tools/website-links.js";
@@ -118,8 +125,14 @@ Generation costs credits. If unsure of the balance, call \`get_credits\` first. 
 ## Guided prompts
 Prompts cover common flows end to end: \`getting_started\`, SEO/GEO (seed keywords → clusters → briefs → articles), content weeks, Reddit and landing pages. Prefer them for a first run over guessing the tool order from names.`;
 
-/** `lite` lists only everyday tools plus the helpers that reach the rest (see `lite.ts`). */
-export function createServer(token?: string, { lite = false }: { lite?: boolean } = {}): McpServer {
+/**
+ * `lite` lists only everyday tools plus the helpers that reach the rest (see `lite.ts`).
+ * `chatgpt` is the variant for ChatGPT's app directory (see `chatgpt.ts`).
+ */
+export function createServer(
+  token?: string,
+  { lite = false, chatgpt = false }: { lite?: boolean; chatgpt?: boolean } = {}
+): McpServer {
   const server = new McpServer(
     {
       name: "postking",
@@ -127,7 +140,11 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
     },
     {
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
-      instructions: lite ? `${SERVER_INSTRUCTIONS}\n\n${LITE_INSTRUCTIONS}` : SERVER_INSTRUCTIONS,
+      instructions: chatgpt
+        ? CHATGPT_INSTRUCTIONS
+        : lite
+          ? `${SERVER_INSTRUCTIONS}\n\n${LITE_INSTRUCTIONS}`
+          : SERVER_INSTRUCTIONS,
     }
   );
 
@@ -180,6 +197,8 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
   const originalTool = server.tool.bind(server);
   (server as any).tool = (...toolArgs: any[]) => {
     const name: string = toolArgs[0];
+    // Never registered, so it is neither listed nor callable.
+    if (chatgpt && CHATGPT_HIDDEN_TOOLS.has(name)) return undefined;
     const handlerIndex = toolArgs.length - 1;
     const originalHandler = toolArgs[handlerIndex];
 
@@ -201,6 +220,7 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
     if (description !== undefined && EMAIL_CONFIRMED_DELETE_TOOLS.has(name)) {
       description += EMAIL_CONFIRMED_DESCRIPTION_SUFFIX;
     }
+    if (chatgpt && description !== undefined) description = chatgptDescription(name, description);
 
     const newArgs: unknown[] = [name];
     if (description !== undefined) newArgs.push(description);
@@ -216,7 +236,7 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
           const result = await originalHandler(...handlerArgs);
           const ms = Date.now() - start;
           log("tool", "← " + name + " (" + ms + "ms)");
-          return result;
+          return chatgpt ? chatgptResult(result) : result;
         } catch (err) {
           if (err instanceof PendingEmailConfirmation) {
             // 202 from an email-confirmed delete: success-with-pending, not an error.
@@ -225,7 +245,7 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
           }
           const ms = Date.now() - start;
           log("tool", "✗ " + name + " (" + ms + "ms)", { error: err instanceof Error ? err.message : String(err) });
-          throw err;
+          throw chatgpt ? chatgptError(err) : err;
         }
       });
     } else {
@@ -282,7 +302,8 @@ export function createServer(token?: string, { lite = false }: { lite?: boolean 
   registerAgentUpdateTools(server);
   registerBrandToolsTools(server);
   registerExportTools(server);
-  registerPrompts(server);
+  // The guided prompts walk through login and upgrade steps the ChatGPT variant does not have.
+  if (!chatgpt) registerPrompts(server);
 
   return server;
 }

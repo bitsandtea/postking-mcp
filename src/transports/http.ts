@@ -9,6 +9,9 @@
  *  - /mcp/lite behaves like /mcp but lists fewer tools (see ../lite.ts); its
  *    metadata document is also served under /.well-known/oauth-protected-resource/mcp/lite
  *
+ *  - /chatgpt is its own resource (see ../chatgpt.ts): same OAuth handling, tokens
+ *    must carry its audience, metadata at /.well-known/oauth-protected-resource/chatgpt
+ *
  * Every request binds the validated bearer and the MCP session ID into
  * AsyncLocalStorage so tools can read them without touching process.env.
  *
@@ -33,6 +36,7 @@ import {
   runWithUserId,
   runWithClient,
   oauthConfig,
+  chatgptResourceUri,
   type ClientContext,
 } from "../config.js";
 import { introspectToken, clientKeyOf, allowedBrandIdsOf } from "../oauth/introspect.js";
@@ -71,8 +75,8 @@ async function buildServerCard(): Promise<string> {
 interface SessionEntry extends TrackedSession {
   transport: StreamableHTTPServerTransport;
   server: McpServer;
-  /** Opened on /mcp/lite; its session id is not valid on /mcp, and the reverse. */
-  lite: boolean;
+  /** Path the session was opened on; its id is not valid on the other paths. */
+  path: string;
   token: string;
   sessionId: string;
   /** Introspected user the session was opened by; other users may not reuse it. */
@@ -88,7 +92,10 @@ const METADATA_PATHS = new Set([
   "/.well-known/oauth-protected-resource",
   "/.well-known/oauth-protected-resource/mcp",
   "/.well-known/oauth-protected-resource/mcp/lite",
+  "/.well-known/oauth-protected-resource/chatgpt",
 ]);
+
+const MCP_PATHS = new Set(["/mcp", "/mcp/lite", "/chatgpt"]);
 
 const sessions = new SessionTable<SessionEntry>(sessionLimitsFromEnv());
 
@@ -117,12 +124,13 @@ function resourceBaseUrl(): string {
   return uri.endsWith("/mcp") ? uri.slice(0, -4) : uri;
 }
 
-function sendUnauthorized(res: http.ServerResponse): void {
+function sendUnauthorized(res: http.ServerResponse, chatgpt: boolean): void {
   const base = resourceBaseUrl();
+  const suffix = chatgpt ? "/chatgpt" : "";
   res.writeHead(401, {
     "content-type": "application/json",
     "access-control-allow-origin": "*",
-    "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`,
+    "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${suffix}"`,
   });
   res.end(JSON.stringify({ error: "unauthorized", error_description: "Bearer token required" }));
 }
@@ -148,9 +156,9 @@ function sendSessionNotFound(res: http.ServerResponse): void {
   );
 }
 
-function sendResourceMetadata(res: http.ServerResponse): void {
+function sendResourceMetadata(res: http.ServerResponse, resource: string): void {
   const body = JSON.stringify({
-    resource: oauthConfig.resourceUri,
+    resource,
     authorization_servers: [oauthConfig.asIssuer],
     scopes_supported: ["read", "write"],
     bearer_methods_supported: ["header"],
@@ -228,7 +236,8 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
 
       // ── RFC 9728 — OAuth Protected Resource Metadata ────────────────────────
       if (req.method === "GET" && METADATA_PATHS.has(url.pathname)) {
-        sendResourceMetadata(res);
+        const chatgpt = url.pathname.endsWith("/chatgpt");
+        sendResourceMetadata(res, chatgpt ? chatgptResourceUri() : oauthConfig.resourceUri);
         return;
       }
 
@@ -244,12 +253,15 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       }
 
       // ── MCP endpoint ─────────────────────────────────────────────────────────
-      const lite = url.pathname === "/mcp/lite";
-      if (!lite && url.pathname !== "/mcp") {
+      const path = url.pathname;
+      if (!MCP_PATHS.has(path)) {
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "not_found" }));
         return;
       }
+      const lite = path === "/mcp/lite";
+      const chatgpt = path === "/chatgpt";
+      const resource = chatgpt ? chatgptResourceUri() : oauthConfig.resourceUri;
 
       // CORS pre-flight for /mcp — browser-based clients send OPTIONS before POST.
       if (req.method === "OPTIONS") {
@@ -268,7 +280,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       // Require a bearer token on the HTTP transport — no anonymous sessions.
       const token = extractBearer(req);
       if (!token) {
-        sendUnauthorized(res);
+        sendUnauthorized(res, chatgpt);
         return;
       }
 
@@ -276,17 +288,17 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       let userId: string | null = null;
       let client: ClientContext;
       try {
-        const introspection = await introspectToken(token);
+        const introspection = await introspectToken(token, { resource });
         userId = introspection.sub || null;
         client = {
           clientKey: clientKeyOf(token, introspection),
           allowedBrandIds: allowedBrandIdsOf(introspection),
-          refreshAllowedBrandIds: async () => allowedBrandIdsOf(await introspectToken(token, { fresh: true })),
+          refreshAllowedBrandIds: async () => allowedBrandIdsOf(await introspectToken(token, { fresh: true, resource })),
         };
       } catch (err) {
         const e = err as Error & { status?: number };
         if (!e.status || e.status === 401) {
-          sendUnauthorized(res);
+          sendUnauthorized(res, chatgpt);
           return;
         }
         // 503 / 500 — introspection endpoint unavailable; surface as 503
@@ -315,7 +327,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
-      if (entry && (entry.lite !== lite || !sessionBelongsToUser(entry, userId))) {
+      if (entry && (entry.path !== path || !sessionBelongsToUser(entry, userId))) {
         // Same answer as an unknown id, so a guessed id reveals nothing.
         sendSessionNotFound(res);
         return;
@@ -348,11 +360,11 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => newSessionId,
         });
-        const server = createServer(token, { lite });
+        const server = createServer(token, { lite, chatgpt });
         entry = {
           transport,
           server,
-          lite,
+          path,
           token,
           sessionId: newSessionId,
           userId,

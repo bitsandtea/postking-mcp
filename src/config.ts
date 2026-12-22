@@ -64,6 +64,14 @@ export const oauthConfig = {
 } as const;
 
 /**
+ * Resource URI of the ChatGPT variant: same origin, path `/chatgpt`
+ * (https://mcp.postking.app/mcp -> https://mcp.postking.app/chatgpt).
+ */
+export function chatgptResourceUri(): string {
+  return `${oauthConfig.resourceUri.replace(/\/mcp$/, "")}/chatgpt`;
+}
+
+/**
  * Per-request token storage. The HTTP transport wraps `handleRequest` with
  * `runWithToken(token, fn)` so every tool call made inside resolves `token`
  * from AsyncLocalStorage — never from `process.env`. stdio path sets no token
