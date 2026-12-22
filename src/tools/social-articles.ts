@@ -6,6 +6,9 @@ import { detailParam, projectList, type Projector } from "../detail.js";
 import { languageParam } from "../languages.js";
 import { compactRewriteReport, MEDIUM_EDITOR_URL, MEDIUM_STEPS, registerMediumArticleTools } from "./medium-articles.js";
 import { apiPath, apiQuery } from "../apiPath.js";
+import { bodyHtmlToMarkdown } from "./htmlToMarkdown.js";
+
+export { bodyHtmlToMarkdown };
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -22,42 +25,6 @@ const imageRefShape = {
 };
 
 type Img = { marker?: number; url?: string | null; alt?: string; caption?: string; prompt?: string | null } | null | undefined;
-
-/** Converts the article's constrained HTML (h2,h3,p,strong,em,ul,ol,li,blockquote,a,br + image placeholders) to markdown. */
-export function bodyHtmlToMarkdown(html: string): string {
-  let out = html ?? "";
-  // Code first, kept aside so the passes below (and the blank-line squeeze) cannot touch it.
-  const code: string[] = [];
-  const stash = (md: string) => `\u0000CODE${code.push(md) - 1}\u0000`;
-  const unescapeHtml = (t: string) => t.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-  out = out.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
-    const body = unescapeHtml(String(inner).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).replace(/^\n+|\n+$/g, "");
-    return `\n\n${stash("```\n" + body + "\n```")}\n\n`;
-  });
-  out = out.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => stash("`" + unescapeHtml(String(inner).replace(/<[^>]+>/g, "")) + "`"));
-  out = out.replace(/<p[^>]*data-image-marker="(\d+)"[^>]*>\s*<\/p>/gi, (_m, n) => `\n\n[Image ${n}]\n\n`);
-  out = out.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, t) => `\n\n## ${t}\n\n`);
-  out = out.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, t) => `\n\n### ${t}\n\n`);
-  out = out.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, t) =>
-    "\n\n" + String(t).replace(/<\/?p[^>]*>/gi, "").trim().split("\n").map((l: string) => `> ${l}`).join("\n") + "\n\n"
-  );
-  out = out.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_m, inner) => {
-    let i = 0;
-    return "\n\n" + String(inner).replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_x, t) => `${++i}. ${String(t).trim()}\n`) + "\n";
-  });
-  out = out.replace(/<ul[^>]*>([\s\S]*?)<\/ul>/gi, (_m, inner) =>
-    "\n\n" + String(inner).replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_x, t) => `- ${String(t).trim()}\n`) + "\n"
-  );
-  out = out.replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href, t) => `[${t}](${href})`);
-  out = out.replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, "**$2**");
-  out = out.replace(/<(em|i)>([\s\S]*?)<\/\1>/gi, "*$2*");
-  out = out.replace(/<br\s*\/?>/gi, "\n");
-  out = out.replace(/<\/p>/gi, "\n\n").replace(/<p[^>]*>/gi, "");
-  out = out.replace(/<[^>]+>/g, "");
-  out = out.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-  out = out.replace(/\n{3,}/g, "\n\n").trim();
-  return out.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => code[Number(i)] ?? "");
-}
 
 const asRecord = (v: unknown): Record<string, unknown> =>
   v != null && typeof v === "object" ? (v as Record<string, unknown>) : {};

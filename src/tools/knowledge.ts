@@ -93,7 +93,7 @@ export function registerKnowledgeTools(server: McpServer) {
       contentType: z.enum(["text", "json"]).describe("text = prose/markdown."),
       content: z.string().min(1).describe("Full body. Must be a valid JSON string when contentType=json."),
       tags: z.array(z.string()).optional().describe("e.g. ['brand','voice']. Auto-generated if omitted."),
-      isGlobal: z.boolean().optional().describe("Share across all the user's brands."),
+      isGlobal: z.boolean().optional().describe("Not available: every item belongs to one brand. Leave unset."),
       humanize: z
         .boolean()
         .optional()
@@ -103,6 +103,21 @@ export function registerKnowledgeTools(server: McpServer) {
       brandId: brandOpt,
     },
     async ({ name, description, contentType, content, tags, isGlobal, humanize, brandId }) => {
+      if (isGlobal) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                error: "account_wide_not_available",
+                message: "Knowledge items belong to one brand and cannot be shared account-wide. Nothing was saved.",
+                hint: "Retry without isGlobal. To use it for another brand, create it there too.",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
       // Client-side JSON validation for contentType='json' — guidance before hitting the API.
       if (contentType === "json") {
         try {
@@ -127,7 +142,6 @@ export function registerKnowledgeTools(server: McpServer) {
       const body: Record<string, unknown> = { name, contentType, content };
       if (description !== undefined) body.description = description;
       if (tags !== undefined) body.tags = tags;
-      if (isGlobal !== undefined) body.isGlobal = isGlobal;
       const data = await api.post<unknown>(apiPath`/api/agent/v1/brands/${id}/knowledge`, body);
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }

@@ -198,10 +198,12 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       }
 
       // ── OpenAI Apps domain verification ─────────────────────────────────────
-      // Plain-text token only, no auth. Token comes from OPENAI_APPS_CHALLENGE
-      // (shown in the OpenAI dashboard after the plugin ZIP is uploaded).
+      // Plain-text token only, no auth. The token is public by design (OpenAI
+      // fetches it from this URL); the env var overrides it if the dashboard
+      // ever issues a new one.
       if (req.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge") {
-        const challenge = process.env.OPENAI_APPS_CHALLENGE?.trim();
+        const challenge =
+          process.env.OPENAI_APPS_CHALLENGE?.trim() || "w0CJ-rUmxBp3yvbkBKSTxJNI7Zz_TojVez0dsZKg7MA";
         if (!challenge) {
           res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
           res.end("not configured");

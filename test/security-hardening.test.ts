@@ -211,7 +211,7 @@ test("the hosted server answers 429 while a user's large upload is in flight, an
   const headers = { authorization: "Bearer key-big", "content-type": "application/json", "content-length": "500" };
   const slow = http.request({ host: "127.0.0.1", port, method: "POST", path: "/mcp", headers });
   slow.on("error", () => {});
-  slow.write("[");
+  slow.write("[" + " ".repeat(200)); // enough to take the large slot; the rest never comes
   try {
     await new Promise((r) => setTimeout(r, 200));
     const second = await realFetch(`http://127.0.0.1:${port}/mcp`, {

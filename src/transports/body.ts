@@ -10,6 +10,9 @@
  * import_side_page_html is far smaller. Chunked uploads send ~16 KB per
  * request; bundle and CSV/URL imports send URL manifests only (<100 KB).
  * Override with POSTKING_MCP_MAX_BODY_BYTES.
+ *
+ * A body is charged to the shared budget only for bytes that have arrived, and
+ * it must keep arriving: a silent or too slow upload is refused with 408.
  */
 import type http from "node:http";
 import type { BodyLease } from "./bodyBudget.js";
@@ -17,6 +20,16 @@ import type { BodyLease } from "./bodyBudget.js";
 export const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024;
 /** JSON-RPC batches are not used by MCP clients in practice; cap them anyway. */
 export const MAX_BATCH_LENGTH = 20;
+
+export interface BodyDeadlines {
+  /** Longest silence between two chunks. */
+  idleMs: number;
+  /** Longest time for the whole body. */
+  totalMs: number;
+}
+
+/** 16 MiB in 120 s needs about 1.1 Mbit/s; slower clients can use the chunked upload tools. */
+export const DEFAULT_BODY_DEADLINES: BodyDeadlines = { idleMs: 20_000, totalMs: 120_000 };
 
 export function maxBodyBytes(): number {
   const n = Number(process.env.POSTKING_MCP_MAX_BODY_BYTES);
@@ -62,13 +75,12 @@ export function assertBatchSize(parsed: unknown): void {
 export function readJsonBody(
   req: http.IncomingMessage,
   limit = maxBodyBytes(),
-  lease?: BodyLease
+  lease?: BodyLease,
+  deadlines: BodyDeadlines = DEFAULT_BODY_DEADLINES
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     try {
       assertContentLength(req, limit);
-      // A declared size is charged before a byte is read.
-      lease?.grow(Number(req.headers["content-length"] ?? 0));
     } catch (err) {
       reject(err);
       return;
@@ -77,7 +89,13 @@ export function readJsonBody(
     let total = 0;
     let settled = false;
 
+    const tooSlow = () => fail(new BodyError(408, -32600, "Request body was not received in time. Retry, or send it in smaller parts."));
+    const totalTimer = setTimeout(tooSlow, deadlines.totalMs);
+    let idleTimer = setTimeout(tooSlow, deadlines.idleMs);
+
     const cleanup = () => {
+      clearTimeout(totalTimer);
+      clearTimeout(idleTimer);
       req.off("data", onData);
       req.off("end", onEnd);
       req.off("error", onError);
@@ -104,6 +122,8 @@ export function readJsonBody(
         return;
       }
       chunks.push(buf);
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(tooSlow, deadlines.idleMs);
     };
     const onEnd = () => {
       if (settled) return;
