@@ -29,14 +29,6 @@ export const SUPPORTED_LANGUAGE_CODES = SUPPORTED_LANGUAGES.map((l) => l.code) a
   ...LanguageCode[]
 ];
 
-/** `en (English), es (Spanish), …` — reused verbatim in tool descriptions. */
-export const LANGUAGE_LIST_TEXT = SUPPORTED_LANGUAGES.map(
-  (l) => `${l.code} (${l.english})`
-).join(", ");
-
-/** The bare code list, e.g. `en, es, pt-BR, de, fr, cs`. */
-export const LANGUAGE_CODE_LIST_TEXT = SUPPORTED_LANGUAGE_CODES.join(", ");
-
 /**
  * Zod field for a tool's per-request output-language override.
  *
@@ -47,14 +39,6 @@ export const LANGUAGE_CODE_LIST_TEXT = SUPPORTED_LANGUAGE_CODES.join(", ");
  * `undefined` is dropped by `JSON.stringify` so an omitted param never
  * reaches the wire.
  */
-export function languageParam(extra?: string) {
-  return z
-    .enum(SUPPORTED_LANGUAGE_CODES)
-    .optional()
-    .describe(
-      `Output language for this generation, as a BCP-47 code. One of: ${LANGUAGE_LIST_TEXT}. ` +
-        "Omit to use the brand's configured content language (English if unset) — do NOT pass 'en' " +
-        "just to mean 'unspecified'. Does not translate anything already generated." +
-        (extra ? ` ${extra}` : "")
-    );
+export function languageParam(description: string) {
+  return z.enum(SUPPORTED_LANGUAGE_CODES).optional().describe(description);
 }

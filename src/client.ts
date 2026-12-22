@@ -1,6 +1,7 @@
 import { config, oauthConfig, getTokenWithSource, notLoggedInMessage } from "./config.js";
 import { PendingEmailConfirmation, isPendingAccepted } from "./pendingConfirmation.js";
 import { deleteToken } from "./auth.js";
+import { apiFetch } from "./apiFetch.js";
 import { log } from "./log.js";
 import { insufficientCreditsCostLine } from "./credits-message.js";
 import { assertSafeApiPath, type ApiPath } from "./apiPath.js";
@@ -87,7 +88,7 @@ async function doFetch(
   assertSafeApiPath(path);
   const url = `${config.apiUrl}${path}`;
   try {
-    return await fetch(url, { method, headers, ...(body !== undefined ? { body } : {}) });
+    return await apiFetch(url, { method, headers, ...(body !== undefined ? { body } : {}) });
   } catch (err) {
     const ms = Date.now() - start;
     const cause = err instanceof Error

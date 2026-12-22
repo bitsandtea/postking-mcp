@@ -15,13 +15,13 @@ export function registerBrandAccessTools(server: McpServer): void {
 
   server.tool(
     "request_brand_access",
-    "Ask for more brands on this connection. Returns a confirmUrl: show it to the user and tell them to open it (signed in) and press Confirm. Nothing changes until they do. Only brands the user owns or admins are eligible; ineligible lists the rest with a reason. After they confirm, call list_brands again (or get_pending_action with requestId: executed means done). Omit brandIds to request every eligible brand not yet granted. No link is returned when the connection is already unrestricted.",
+    "Request access to more brands on this connection. Returns confirmUrl: tell the user to open it signed in and press Confirm; nothing changes until then. Only brands the user owns or admins are eligible; others are listed under ineligible with a reason. Afterwards call list_brands, or get_pending_action with requestId (executed = done). No link is returned if the connection is already unrestricted.",
     {
       brandIds: z
         .array(z.string())
         .min(1)
         .optional()
-        .describe("Brand ids to add. Omit for all eligible brands this connection cannot see yet."),
+        .describe("Omit for all eligible brands not yet granted."),
     },
     async ({ brandIds }) => text(await api.post<unknown>(apiPath`/api/agent/v1/brand-access/request`, brandIds ? { brandIds } : {}))
   );

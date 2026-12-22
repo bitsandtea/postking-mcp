@@ -2,15 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { pollUntilDone } from "../poll.js";
-import { requireBrandId, setActiveBrandId, getActiveBrandId } from "../state.js";
+import { requireBrandId, setActiveBrandId, getActiveBrandId, isBrandAllowed } from "../state.js";
 import { detailParam, projectList, truncate, type Projector } from "../detail.js";
-import {
-  LANGUAGE_CODE_LIST_TEXT,
-  LANGUAGE_LIST_TEXT,
-  SUPPORTED_LANGUAGES,
-  SUPPORTED_LANGUAGE_CODES,
-  languageParam,
-} from "../languages.js";
+import { SUPPORTED_LANGUAGES, SUPPORTED_LANGUAGE_CODES, languageParam } from "../languages.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
 function slimBrand(b: any) {
@@ -24,7 +18,7 @@ export function registerBrandTools(server: McpServer) {
   // ── List brands ──────────────────────────────────────────────────────────
   server.tool(
     "list_brands",
-    "List all brands on your PostKing account. Returns id+name+website by default (short). Use detail='medium' for description, 'full' for all raw fields. To zoom into one brand call get_brand_info with detail='full'.",
+    "List brands on your account. For one brand in depth, call get_brand_info with detail='full'.",
     {
       detail: detailParam("short"),
     },
@@ -54,6 +48,11 @@ export function registerBrandTools(server: McpServer) {
     "Set the active brand for this session. All subsequent tools will use this brand by default.",
     { brandId: z.string().describe("The brand ID to activate") },
     async ({ brandId }) => {
+      if (!(await isBrandAllowed(brandId))) {
+        throw new Error(
+          "This connection does not have access to that brand. Call list_brand_access to see which it can reach, or request_brand_access to ask for it."
+        );
+      }
       setActiveBrandId(brandId);
       return {
         content: [
@@ -69,7 +68,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Get brand info ────────────────────────────────────────────────────────
   server.tool(
     "get_brand_info",
-    "Get a brand's profile. Returns core identity fields plus slim summaries: themes as [{id,title}], voiceProfiles as [{id,name,isActive,optimizedMedium}], blogAuthors as [{id,firstName,lastName}], and postCount/memberCount as numbers. Use list_themes, list_voices, list_blog_authors, list_posts, or get_brand_members for full detail on each.",
+    "Get a brand's profile: core identity plus slim summaries. For full detail use list_themes, list_voices, list_blog_authors, list_posts, get_brand_members.",
     {
       detail: detailParam("full"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -92,24 +91,18 @@ export function registerBrandTools(server: McpServer) {
   // ── Create brand (interactive step 1 — manual path) ──────────────────────
   server.tool(
     "create_brand",
-    [
-      "STEP 1 of brand onboarding (manual path — no website crawl).",
-      "Creates a new brand from user-supplied name/description, sets it as active,",
-      "then RETURNS a `nextStep` payload telling you to ask the user which platforms",
-      "they publish on. After the user answers, call `set_brand_mediums` with their picks.",
-      "Ask the user for a description if they did not provide one — onboarding will fail without it.",
-    ].join(" "),
+    "Step 1 of manual brand onboarding (no website crawl). Creates the brand, sets it active and returns nextStep: ask the user which platforms they publish on, then call set_brand_mediums with their picks. If the user gave no description, ask for one: onboarding fails without it.",
     {
       name: z.string().describe("Brand name"),
-      tone: z.string().optional().describe("Writing tone, e.g. 'Bold & Direct'"),
-      audience: z.string().optional().describe("Target audience description"),
-      website: z.string().url().optional().describe("Website URL"),
+      tone: z.string().optional().describe("e.g. 'Bold & Direct'"),
+      audience: z.string().optional().describe("Target audience"),
+      website: z.string().url().optional(),
       description: z.string().optional().describe("Brand description (required if no website)"),
       brandType: z
         .enum(["personal", "business"])
         .optional()
         .describe(
-          "Whether this brand represents a person or a company. Affects tone/voice defaults used in generation. Defaults to 'business' server-side if omitted."
+          "Person or company; affects voice. Default business."
         ),
     },
     async ({ name, tone, audience, website, description, brandType }) => {
@@ -125,7 +118,7 @@ export function registerBrandTools(server: McpServer) {
         brandType,
       });
       const brandId = data.brand?.id ?? data.id;
-      if (brandId) setActiveBrandId(brandId);
+      if (brandId && (await isBrandAllowed(brandId))) setActiveBrandId(brandId);
       return {
         content: [
           {
@@ -152,23 +145,17 @@ export function registerBrandTools(server: McpServer) {
   // ── Onboard brand from website (interactive step 1 — URL path) ───────────
   server.tool(
     "onboard_brand",
-    [
-      "STEP 1 of brand onboarding (website path).",
-      "Crawls the site in the background and kicks off audience analysis + 10 themes.",
-      "Sets the new brand as active and RETURNS a `nextStep` payload.",
-      "IMMEDIATELY after this returns, ask the user which social platforms they publish on,",
-      "then call `set_brand_mediums`. Do not call `get_onboarding_status` until mediums are set.",
-    ].join(" "),
+    "STEP 1 of website-based brand onboarding. Crawls the site in the background and starts audience analysis and 10 themes. Sets the new brand active and returns nextStep. IMMEDIATELY after, ask the user which social platforms they publish on, then call set_brand_mediums. Do not call get_onboarding_status until mediums are set.",
     {
-      websiteUrl: z.string().url().describe("The website to crawl and analyze"),
-      name: z.string().optional().describe("Brand name (inferred from site if omitted)"),
+      websiteUrl: z.string().url().describe("Website to crawl."),
+      name: z.string().optional().describe("Brand name; inferred from site if omitted."),
     },
     async ({ websiteUrl, name }) => {
       const data = await api.post<{ brandId?: string }>(apiPath`/api/agent/v1/brands/onboard`, {
         websiteUrl,
         name,
       });
-      if (data.brandId) setActiveBrandId(data.brandId);
+      if (data.brandId && (await isBrandAllowed(data.brandId))) setActiveBrandId(data.brandId);
       return {
         content: [
           {
@@ -194,11 +181,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Set brand mediums (interactive step 2) ───────────────────────────────
   server.tool(
     "set_brand_mediums",
-    [
-      "STEP 2 of brand onboarding. Saves the list of platforms the brand publishes on.",
-      "Call this immediately after `create_brand` or `onboard_brand` and the user has picked platforms.",
-      "After this, call `get_onboarding_status` every ~15 seconds until it reports `done`.",
-    ].join(" "),
+    "Onboarding step 2: save the platforms the brand publishes on. Call right after create_brand or onboard_brand once the user has picked them. Then poll get_onboarding_status about every 15s until done.",
     {
       mediums: z
         .array(
@@ -214,8 +197,7 @@ export function registerBrandTools(server: McpServer) {
             "bluesky",
           ])
         )
-        .min(1)
-        .describe("Platforms the brand publishes on"),
+        .min(1),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ mediums, brandId }) => {
@@ -248,11 +230,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Get brand mediums (read) ──────────────────────────────────────────────
   server.tool(
     "get_brand_mediums",
-    [
-      "Read which publishing platforms (mediums) a brand posts to.",
-      "Read-only counterpart to set_brand_mediums.",
-      "NOTE: Reddit is NOT a medium — Reddit is a separate repurpose module; use the reddit_* tools or dashboard_link section 'reddit'.",
-    ].join(" "),
+    "Read which platforms (mediums) a brand posts to. Set with set_brand_mediums. Reddit is not a medium: use reddit_* tools or dashboard_link section 'reddit'.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
     },
@@ -274,12 +252,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Get brand content language (feature 104) ──────────────────────────────
   server.tool(
     "get_brand_content_language",
-    [
-      "Read the language a brand's AI-generated content is written in (posts, blogs, SEO articles, landing pages, side pages).",
-      "Always returns a concrete BCP-47 code; a brand that has never set one reports 'en'.",
-      `Also returns 'supported' — the codes this account can switch to (${LANGUAGE_CODE_LIST_TEXT}), read from the server so it stays right even if this MCP build is older than the platform.`,
-      "This is separate from the dashboard's interface language — the two are independent settings.",
-    ].join(" "),
+    "Get the language the brand's generated content is written in (BCP-47; 'en' if never set), plus 'supported', the codes this account can switch to. Separate from the dashboard interface language.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
     },
@@ -314,19 +287,13 @@ export function registerBrandTools(server: McpServer) {
   // ── Set brand content language (feature 104) ───────────────────────────────
   server.tool(
     "set_brand_content_language",
-    [
-      "Set the language a brand's AI-generated content is written in.",
-      `Supported: ${LANGUAGE_LIST_TEXT}.`,
-      "Applies to NEW generations only — nothing already generated is translated, and existing posts, articles, and pages are left exactly as they are.",
-      "Slugs and URLs for new pages follow this language too.",
-      "Does NOT change the dashboard's interface language, which is a separate per-user setting.",
-    ].join(" "),
+    "Set the language of the brand's generated content, including slugs/URLs of new pages. Applies to new generations only; existing content isn't translated. Does not change the dashboard UI language.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .describe(
-          `BCP-47 language code for all future generation on this brand. One of: ${LANGUAGE_CODE_LIST_TEXT}.`
+          "Language for all future generation."
         ),
     },
     async ({ brandId, language }) => {
@@ -354,12 +321,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Get brand languages (110-multilingual-brand) ──────────────────────────
   server.tool(
     "get_brand_languages",
-    [
-      "Read the SET of languages a brand publishes in — one brand can now publish in more than one language, each with its own keyword research, blog, and landing pages.",
-      "Returns { defaultLanguage, languages, maxAllowed }. `defaultLanguage` sits at the domain root with no URL prefix; every other enabled language sits under /{languageCode} (e.g. /cs). `languages` always lists the default first.",
-      "`maxAllowed` is how many languages this brand's plan allows — Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5.",
-      "This is distinct from get_brand_content_language, which reports only the single default language (feature 104, still the source of truth for `defaultLanguage`). Use this tool when you need the FULL enabled set.",
-    ].join(" "),
+    "Get all languages the brand publishes in: { defaultLanguage, languages (default first), maxAllowed (plan cap) }. The default sits at the domain root; others under /{code}, e.g. /cs. For only the default, get_brand_content_language also works.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
     },
@@ -373,16 +335,11 @@ export function registerBrandTools(server: McpServer) {
   // ── Add a brand language (110-multilingual-brand) ─────────────────────────
   server.tool(
     "add_brand_language",
-    [
-      "Enable an additional language for this brand's publishing set. Idempotent — enabling an already-enabled language is a no-op.",
-      "This does NOT create a blog, run keyword research, or generate any pages — it is a settings write only. A new language starts as an empty publishing surface awaiting its own content (see seo_generate_keywords with `language`, and the landing-page translation tools, for the next steps).",
-      "Fails if the brand is already at its plan's language cap (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5) — tell the user they need to upgrade.",
-    ].join(" "),
+    "Enable another publishing language for the brand. Idempotent. Settings only: creates no blog, keywords or pages (next: seo_generate_keywords with language, landing-page translation tools). Fails at the plan's language cap (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5); tell the user to upgrade.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
       language: z
-        .enum(SUPPORTED_LANGUAGE_CODES)
-        .describe(`Language to enable, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}.`),
+        .enum(SUPPORTED_LANGUAGE_CODES),
     },
     async ({ brandId, language }) => {
       const id = requireBrandId(brandId);
@@ -394,15 +351,12 @@ export function registerBrandTools(server: McpServer) {
   // ── Remove a brand language (110-multilingual-brand) ──────────────────────
   server.tool(
     "remove_brand_language",
-    [
-      "Disable a language from this brand's publishing set. The brand's default language can never be removed this way — call set_brand_content_language to change the default first (not implemented by this tool).",
-      "This does not delete any already-published content in that language, only stops it being an enabled target for new work.",
-    ].join(" "),
+    "Disable a publishing language for the brand. The default language cannot be removed; change it first with set_brand_content_language. Published content is kept; the language just stops being a target for new work.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
-        .describe(`Language to disable, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}.`),
+        .describe("Language to disable."),
     },
     async ({ brandId, language }) => {
       const id = requireBrandId(brandId);
@@ -461,7 +415,7 @@ export function registerBrandTools(server: McpServer) {
   // ── List themes ───────────────────────────────────────────────────────────
   server.tool(
     "list_themes",
-    "List all content themes for the active brand with their IDs. detail='short' (default) returns id+title; detail='medium' adds content preview; detail='full' returns raw content.",
+    "List the brand's content themes with their IDs.",
     {
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -484,11 +438,11 @@ export function registerBrandTools(server: McpServer) {
   // ── Edit theme ────────────────────────────────────────────────────────────
   server.tool(
     "edit_theme",
-    "Edit an existing content theme's title or content instructions.",
+    "Edit a content theme's title or content instructions.",
     {
-      themeId: z.string().describe("Theme ID to edit"),
-      title: z.string().optional().describe("New title for the theme"),
-      content: z.string().optional().describe("New content instructions for the theme"),
+      themeId: z.string(),
+      title: z.string().optional(),
+      content: z.string().optional().describe("New content instructions"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ themeId, title, content, brandId }) => {
@@ -503,9 +457,9 @@ export function registerBrandTools(server: McpServer) {
   // ── Delete theme ──────────────────────────────────────────────────────────
   server.tool(
     "delete_theme",
-    "Delete a content theme from the active brand.",
+    "Delete a content theme.",
     {
-      themeId: z.string().describe("Theme ID to delete"),
+      themeId: z.string(),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ themeId, brandId }) => {
@@ -520,12 +474,12 @@ export function registerBrandTools(server: McpServer) {
   // ── Generate themes ───────────────────────────────────────────────────────
   server.tool(
     "generate_themes",
-    "Generate new content themes using AI. Waits a short grace window for generation to finish; if it's still running server-side after that, returns a 'generating' status instead of blocking — call list_themes a few seconds later to retrieve the new themes. Deducts credits.",
+    "AI-generate new content themes. Costs credits. Waits briefly; if still running returns status 'generating': call list_themes a few seconds later.",
     {
-      count: z.number().min(1).max(20).optional().default(5).describe("Number of themes to generate"),
-      instructions: z.string().optional().describe("Custom instructions, e.g. 'Focus on startup growth'"),
-      input: z.string().optional().describe("Source text or file path to derive themes from"),
-      language: languageParam(),
+      count: z.number().min(1).max(20).optional().default(5),
+      instructions: z.string().optional().describe("e.g. 'Focus on startup growth'"),
+      input: z.string().optional().describe("Source text or file path to derive themes from."),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ count, instructions, input, language, brandId }) => {
@@ -566,12 +520,12 @@ export function registerBrandTools(server: McpServer) {
   // ── Get social media rules ────────────────────────────────────────────────
   server.tool(
     "get_social_media_rules",
-    "Read a brand's per-platform social media content rules (the same rules editable in dashboard Settings → Social media rules). Covers content/structure/engagement/visual-strategy guidance plus secrets, guidelines, content types, things to avoid, and core principles. Call this BEFORE set_social_media_rules so you only change the fields you intend to.",
+    "Read the brand's per-platform social content rules (content, structure, engagement, visuals, secrets, guidelines, content types, things to avoid, core principles). Call BEFORE set_social_media_rules so you change only the intended fields.",
     {
       platform: z
         .enum(["linkedin", "x/twitter", "facebook", "instagram", "threads", "general"])
         .optional()
-        .describe("Filter to a single platform. Omit to return all 6 platforms."),
+        .describe("Omit for all platforms."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ platform, brandId }) => {
@@ -587,11 +541,10 @@ export function registerBrandTools(server: McpServer) {
   // ── Set social media rules ────────────────────────────────────────────────
   server.tool(
     "set_social_media_rules",
-    "Update a brand's social media content rules for ONE platform. By default this MERGES your provided fields into the existing rules (send only what you want to change — other fields are preserved; arrays you provide replace the old array). Set replace=true to overwrite the entire platform ruleset. Valid platforms: linkedin, x/twitter, facebook, instagram, threads, general. Tip: call get_social_media_rules first to see current values.",
+    "Update a brand's social content rules for ONE platform. Merges by default (only send changes; other fields kept, arrays you send replace the old array). replace=true overwrites the platform's whole ruleset. See current values with get_social_media_rules.",
     {
       platform: z
-        .enum(["linkedin", "x/twitter", "facebook", "instagram", "threads", "general"])
-        .describe("The platform whose rules you want to update."),
+        .enum(["linkedin", "x/twitter", "facebook", "instagram", "threads", "general"]),
       rules: z
         .object({
           content: z
@@ -605,7 +558,7 @@ export function registerBrandTools(server: McpServer) {
             })
             .passthrough()
             .optional()
-            .describe("Controls post length, caption length, paragraph style, reading level, emoji usage, and hashtag strategy."),
+            .describe("Length, paragraphs, reading level, emojis, hashtags."),
           structure: z
             .object({
               hook: z.string().optional(),
@@ -620,7 +573,7 @@ export function registerBrandTools(server: McpServer) {
             })
             .passthrough()
             .optional()
-            .describe("Controls hook style, ending/CTA, links, sentence structure, storytelling, formatting, and thread layout."),
+            .describe("Hook, ending/CTA, links, sentences, storytelling, formatting, threads."),
           engagement: z
             .object({
               questions: z.string().optional(),
@@ -633,7 +586,7 @@ export function registerBrandTools(server: McpServer) {
             })
             .passthrough()
             .optional()
-            .describe("Controls how the post drives comments, shares, saves, authenticity signals, and community interaction."),
+            .describe("Comments, shares, saves, authenticity, community."),
           visualStrategy: z
             .object({
               consistency: z.string().optional(),
@@ -644,18 +597,18 @@ export function registerBrandTools(server: McpServer) {
             })
             .passthrough()
             .optional()
-            .describe("Controls visual brand consistency, first-frame hooks, text-on-image usage, branding elements, and quality standards."),
-          secrets: z.array(z.string()).optional().describe("Hidden power tactics or platform-specific tricks."),
-          guidelines: z.array(z.string()).optional().describe("General writing and posting guidelines for this platform."),
-          contentTypes: z.array(z.string()).optional().describe("Types of content that perform well on this platform."),
-          avoid: z.array(z.string()).optional().describe("Things to avoid when posting on this platform."),
-          principles: z.array(z.string()).optional().describe("Core content principles for this platform."),
+            .describe("Visual consistency, first frame, image text, branding, quality."),
+          secrets: z.array(z.string()).optional().describe("Platform tactics."),
+          guidelines: z.array(z.string()).optional().describe("Posting guidelines."),
+          contentTypes: z.array(z.string()).optional().describe("Content types that perform well."),
+          avoid: z.array(z.string()).optional().describe("Things to avoid."),
+          principles: z.array(z.string()).optional().describe("Core principles."),
         })
-        .describe("Partial or full ruleset to apply. Only provide the fields you want to change when merging."),
+        .describe("Ruleset (partial when merging)."),
       replace: z
         .boolean()
         .optional()
-        .describe("Overwrite the entire platform ruleset instead of merging."),
+        .describe("Overwrite instead of merge."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ platform, rules, replace, brandId }) => {
@@ -672,7 +625,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Business type (schema.org offering) ───────────────────────────────────
   server.tool(
     "get_business_type",
-    "Read the brand's business type — what it sells, used for structured data (schema.org) on its pages. Returns { offering } with kind (software | product | local_business | service | none), optional schemaType (e.g. SoftwareApplication, HairSalon, ProfessionalService), optional applicationCategory (software only), and source (\"auto\" = detected from the site, \"user\" = set explicitly and never overwritten). offering is null when nothing has been detected yet.",
+    "Read the brand's business type (what it sells), used for schema.org data on its pages. Returns offering: kind, schemaType, applicationCategory, source (auto = detected, user = set explicitly, never overwritten). offering is null if nothing detected yet.",
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
@@ -685,10 +638,10 @@ export function registerBrandTools(server: McpServer) {
 
   server.tool(
     "set_business_type",
-    "Set the brand's business type — what it sells, used for structured data (schema.org) on its pages. Saved as the user's choice and never overwritten by auto-detection. Pass `kind` (software, product, local_business = customers visit a location, service = delivered by people, none) and optionally a specific `schemaType` valid for that kind (e.g. HairSalon, Dentist, Restaurant for local_business; ProfessionalService, LegalService for service; WebApplication for software); omit it for the kind's default. An unknown schemaType is rejected with the allowed list. Or pass reset: true (alone) to drop the saved choice and re-detect from the site.",
+    "Set what the brand sells, used for schema.org structured data. Saved as user's choice, never overwritten by auto-detection. Pass kind (local_business = customers visit a location; service = delivered by people) and optionally schemaType; unknown schemaType is rejected with the allowed list. Or reset: true alone to drop the choice and re-detect from the site.",
     {
-      kind: z.enum(["software", "product", "local_business", "service", "none"]).optional().describe("What the business sells. Required unless reset is true."),
-      schemaType: z.string().optional().describe("Specific schema.org subtype for the kind, e.g. HairSalon (local_business), LegalService (service), WebApplication (software). Omit for the kind's default."),
+      kind: z.enum(["software", "product", "local_business", "service", "none"]).optional().describe("Required unless reset."),
+      schemaType: z.string().optional().describe("schema.org subtype valid for kind, e.g. HairSalon (local_business), LegalService (service), WebApplication (software). Omit for default."),
       applicationCategory: z
         .enum([
           "BusinessApplication",
@@ -704,7 +657,7 @@ export function registerBrandTools(server: McpServer) {
         ])
         .optional()
         .describe("Software only: the application category."),
-      reset: z.boolean().optional().describe("true = drop the saved choice and auto-detect again. Send alone, without kind/schemaType/applicationCategory."),
+      reset: z.boolean().optional().describe("Send alone."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ kind, schemaType, applicationCategory, reset, brandId }) => {
@@ -727,7 +680,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Adult (NSFW) flag ─────────────────────────────────────────────────────
   server.tool(
     "get_brand_nsfw",
-    "Read whether the brand is flagged adult (NSFW). Returns { nsfw, detection } where detection.source is \"auto\" (detected from the site: age notice, adult rating tag) or \"user\" (set explicitly, never overwritten) and detection.signals lists what was found. Adult brands can use adult (over18) communities on Reddit; other brands never see them.",
+    `Read whether the brand is flagged adult (NSFW), with detection source: "auto" (from the site) or "user" (set explicitly, never overwritten). Only adult brands can use over18 Reddit communities.`,
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
@@ -740,10 +693,10 @@ export function registerBrandTools(server: McpServer) {
 
   server.tool(
     "set_brand_nsfw",
-    "Set whether the brand is adult (NSFW). Saved as the user's choice and never overwritten by auto-detection. Pass nsfw: true/false, or reset: true (alone) to drop the saved choice and detect again from the site.",
+    "Set whether the brand is adult (NSFW). The choice is saved and auto-detection never overwrites it. Pass nsfw, or reset: true alone to drop the choice and re-detect from the site.",
     {
-      nsfw: z.boolean().optional().describe("true = adult brand, false = not. Required unless reset is true."),
-      reset: z.boolean().optional().describe("true = drop the saved choice and detect again. Send alone, without nsfw."),
+      nsfw: z.boolean().optional().describe("Required unless reset is true."),
+      reset: z.boolean().optional().describe("Drop saved choice and re-detect. Send without nsfw."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ nsfw, reset, brandId }) => {

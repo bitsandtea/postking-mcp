@@ -9,7 +9,7 @@ import { apiPath } from "../apiPath.js";
 export function registerVoiceTools(server: McpServer) {
   server.tool(
     "list_voices",
-    "List all available voice profiles with their IDs. Lists default short; pass detail=medium/full for more fields.",
+    "List available voice profiles with their IDs.",
     { detail: detailParam("short") },
     async ({ detail }) => {
       // Fire warmup in background so voices are ready for immediate use
@@ -32,13 +32,13 @@ export function registerVoiceTools(server: McpServer) {
     "rewrite_with_voice",
     "Rewrite text using a specific voice profile.",
     {
-      profileId: z.string().describe("Voice profile ID"),
-      text: z.string().describe("Text to rewrite"),
+      profileId: z.string().describe("Voice profile ID (from list_voices)"),
+      text: z.string(),
       platform: z
         .string()
         .optional()
-        .describe("Platform context: x | linkedin | instagram | threads | facebook"),
-      language: languageParam("Rewrites into this language; omit to keep the brand's configured content language."),
+        .describe("x | linkedin | instagram | threads | facebook"),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ profileId, text, platform, language, brandId }) => {

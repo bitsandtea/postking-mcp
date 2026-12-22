@@ -5,7 +5,6 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
-import { etaFor } from "../etas.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
@@ -52,12 +51,12 @@ const TOOL_LAYOUTS = ["split", "video", "product"] as const;
 
 /** Mirrors `ToolInputField` (PostKing `types/tools.ts`) — one `inputSchema` entry. */
 const ToolInputFieldSchema = z.object({
-  key: z.string().describe("Form field name — also the key inputs are submitted under and read via {{input.<key>}} in templates."),
-  label: z.string().describe("Visible field label."),
-  type: z.enum(TOOL_INPUT_TYPES).describe("Input type: text, number, email, url, select, or textarea."),
+  key: z.string().describe("Field name, used in templates as {{input.<key>}}."),
+  label: z.string(),
+  type: z.enum(TOOL_INPUT_TYPES),
   required: z.boolean().optional(),
   placeholder: z.string().optional(),
-  options: z.array(z.string()).optional().describe("Choices for type 'select'."),
+  options: z.array(z.string()).optional().describe("Choices for type select."),
 });
 
 /** Mirrors `ToolLayoutMetric` (PostKing `types/tools.ts`) — one figure in the split layout's sample band. */
@@ -81,34 +80,34 @@ const ToolLayoutStepSchema = z.object({
  */
 const ToolLayoutConfigSchema = z
   .object({
-    eyebrow: z.string().optional().describe("Small mono label above the headline, e.g. \"Free tool · No card needed\". All layouts."),
-    submitLabel: z.string().optional().describe("The submit button's label. Defaults to \"Run\". All layouts."),
-    formCaption: z.string().optional().describe("Caption under the submit button, e.g. \"Results in ~20s · no signup wall\". All layouts."),
-    chips: z.array(z.string()).optional().describe("Short capability pills under the lede. split only."),
-    deliverables: z.array(z.string()).optional().describe("The numbered \"what comes back\" list on the form card. split only."),
-    deliverablesTitle: z.string().optional().describe("Heading above the deliverables list. Defaults to \"What comes back\". split only."),
-    showDeliverables: z.boolean().optional().describe("false hides the deliverables list entirely. Defaults to true. split only."),
-    formHeadline: z.string().optional().describe("Heading on the form card itself, e.g. \"Run your scan\". split and video."),
-    sampleHeadline: z.string().optional().describe("Heading of the sample-report band. split only."),
-    sampleCopy: z.string().optional().describe("Lede of the sample-report band. split only."),
-    sampleImageUrl: z.string().url().optional().describe("The artifact screenshot or short video of it. split and product."),
-    sampleImageKind: z.enum(["image", "video"]).optional().describe("Whether sampleImageUrl is an image or a video. Defaults to image. split and product."),
-    sampleImageAssetId: z.string().optional().describe("The library asset behind sampleImageUrl (editor-only; the renderer never reads it). split and product."),
-    sampleMetrics: z.array(ToolLayoutMetricSchema).max(3).optional().describe("Up to three headline figures beside the sample heading. split only."),
-    videoUrl: z.string().url().optional().describe("The walkthrough video that replaces the description. video only — REQUIRED before a video-layout tool can publish."),
-    videoAssetId: z.string().optional().describe("The library asset behind videoUrl. video only."),
-    videoPosterUrl: z.string().url().optional().describe("Poster frame for the video player. video only."),
-    videoPosterAssetId: z.string().optional().describe("The library asset behind videoPosterUrl. video only."),
-    videoDurationLabel: z.string().optional().describe("Overlaid on the player, e.g. \"0:58 · sound optional\". video only."),
-    formSubcopy: z.string().optional().describe("One line under the form heading, to excuse skipping the video. video only."),
+    eyebrow: z.string().optional().describe(`Small label above the headline, e.g. "Free tool · No card needed". All layouts.`),
+    submitLabel: z.string().optional().describe(`Submit button label. Default "Run". All layouts.`),
+    formCaption: z.string().optional().describe("Caption under the submit button. All layouts."),
+    chips: z.array(z.string()).optional().describe("Capability pills. split only."),
+    deliverables: z.array(z.string()).optional().describe(`Numbered "what comes back" list on the form card. split only.`),
+    deliverablesTitle: z.string().optional().describe(`Default "What comes back". split only.`),
+    showDeliverables: z.boolean().optional().describe("Default true. split only."),
+    formHeadline: z.string().optional().describe("Form card heading. split and video."),
+    sampleHeadline: z.string().optional().describe("Sample-report band heading. split only."),
+    sampleCopy: z.string().optional().describe("Sample-report band lede. split only."),
+    sampleImageUrl: z.string().url().optional().describe("Screenshot or short video of the output. split and product."),
+    sampleImageKind: z.enum(["image", "video"]).optional().describe("Default image. split and product."),
+    sampleImageAssetId: z.string().optional().describe("Library asset id behind sampleImageUrl (editor only, not rendered). split and product."),
+    sampleMetrics: z.array(ToolLayoutMetricSchema).max(3).optional().describe("Up to 3 headline figures beside the sample heading. split only."),
+    videoUrl: z.string().url().optional().describe("Walkthrough video. video only, required to publish."),
+    videoAssetId: z.string().optional().describe("Library asset id behind videoUrl. video only."),
+    videoPosterUrl: z.string().url().optional().describe("Player poster frame. video only."),
+    videoPosterAssetId: z.string().optional().describe("Library asset id behind videoPosterUrl. video only."),
+    videoDurationLabel: z.string().optional().describe(`Player overlay, e.g. "0:58 · sound optional". video only.`),
+    formSubcopy: z.string().optional().describe("Line under the form heading, to excuse skipping the video. video only."),
     videoControls: z
       .boolean()
       .optional()
       .describe(
-        "Whether a video slot shows native player controls. Defaults to true. Applies to video always, and to split/product when sampleImageKind is \"video\"."
+        "Native player controls, default true. video, or split/product when sampleImageKind is video."
       ),
-    steps: z.array(ToolLayoutStepSchema).max(3).optional().describe("The three-step hairline grid. product only — exactly three reads best."),
-    logoUrls: z.array(z.string()).max(4).optional().describe("Customer logo wall beside the pull quote. product only."),
+    steps: z.array(ToolLayoutStepSchema).max(3).optional().describe("Step grid, ideally exactly three. product only."),
+    logoUrls: z.array(z.string()).max(4).optional().describe("Customer logo wall. product only."),
   })
   .optional()
   .describe(
@@ -116,47 +115,6 @@ const ToolLayoutConfigSchema = z
   );
 
 // ── Descriptions shared between tool_create and tool_update ────────────────
-
-const ENDPOINT_URL_DESC =
-  "The client's own backend URL PostKing POSTs (or GETs, per endpointMethod) form submissions to, as " +
-  '{ toolSlug, runId, inputs, visitor }, header "Authorization: Bearer {apiKey}". Omit or pass null for kind ' +
-  '"none" — a pure lead-capture tool with no backend call; execute then skips the forward and the result is ' +
-  "just the visitor's own inputs echoed back through resultTemplate/handoffUrl.";
-
-const API_KEY_DESC =
-  "Write-only. Sent as the endpointUrl's Authorization: Bearer token; never echoed back by any tool_* response " +
-  "— those expose apiKeyLast4 (last 4 characters, or null) instead.";
-
-const RESULT_TEMPLATE_DESC =
-  "Mustache-style HTML rendered against the client endpoint's JSON response and the visitor's own submitted " +
-  "inputs. Placeholders: {{path.to.value}} (dotted path into the response JSON) and {{input.<key>}} (a " +
-  'submitted form value, e.g. {{input.email}}). No loops or conditionals — {{#if}}/{{#each}} are left as ' +
-  'literal text. A missing value renders as "" (never the literal placeholder). Sanitized server-side on write ' +
-  "(script tags, inline handlers, and iframes are stripped/rejected) — placeholders survive sanitization " +
-  "intact. When null, the renderer falls back to legacy resultType (json/text/url) rendering. Publish only " +
-  "after tool_preview shows an empty missingKeys array.";
-
-const HANDOFF_URL_DESC =
-  "Where the visitor is sent after (or instead of) the result. Same {{path.to.value}} / {{input.<key>}} " +
-  'placeholder syntax as resultTemplate, URL-encoded — e.g. "https://client.com/signup?score={{score}}&email=' +
-  '{{input.email}}". The client endpoint\'s own JSON response may include a top-level "redirectUrl" field, ' +
-  "which overrides this at render time.";
-
-const HANDOFF_MODE_DESC =
-  '"result": show the rendered resultTemplate with a Continue button pointing at the filled handoffUrl ' +
-  '(hidden when handoffUrl is null). "redirect": skip the result screen and redirect immediately once the ' +
-  "response (or, for async tools, the poll) resolves.";
-
-const LAYOUT_DESC =
-  'Public page layout. Defaults to "split". "split": copy-led, any number of inputSchema fields. "video": a ' +
-  "walkthrough replaces the description; drops chips/deliverables/the sample band entirely, and the tool " +
-  "cannot be published without layoutConfig.videoUrl set. \"product\": dark hero with a screenshot up front; " +
-  "renders exactly ONE input field — extra inputSchema entries are silently dropped by the renderer.";
-
-const FAILURE_MESSAGE_DESC = "Shown to the visitor when the endpoint call fails. null (default): the renderer's own generic failure copy.";
-
-const USAGE_COUNT_START_DESC =
-  "Seeds the displayed usage counter — the public usageCount is this value plus real executions. Non-negative integer.";
 
 // ── Projectors ───────────────────────────────────────────────────────────
 
@@ -228,14 +186,10 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_list ─────────────────────────────────────────────────────────
   server.tool(
     "tool_list",
-    [
-      "List the brand's tool pages (forms at /tools/{slug} on the brand's domain that forward to the client's own backend, or capture leads with no backend at all).",
-      "short {id,name,slug,isPublished,layout}; medium adds kind (proxy|none), endpointMethod, resultType, handoffMode, usageLimitPerDay, usageCount, apiKeyLast4, description, webUrl, timestamps; full = raw (still never includes apiKey — see module notes).",
-      `limit (default 10, max 50) caps the returned rows; apiKey is write-only, never returned — see tool_get.`,
-    ].join(" "),
+    "List the brand's tool pages: forms at /tools/{slug} on the brand's domain that forward to the client's backend or just capture leads. apiKey is never returned; see tool_get.",
     {
-      limit: z.number().int().min(1).max(50).optional().default(10).describe("Max rows to return (default 10, max 50)."),
-      cursor: z.string().optional().describe("Reserved for forward-compatible pagination — the brand tools list has no pagination today."),
+      limit: z.number().int().min(1).max(50).optional().default(10),
+      cursor: z.string().optional().describe("Unused; no pagination."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -268,12 +222,9 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_get ──────────────────────────────────────────────────────────
   server.tool(
     "tool_get",
-    [
-      "Fetch a single tool page by ID.",
-      "short {id,name,slug,isPublished,layout}; medium adds kind, endpointMethod, resultType, handoffMode, usageLimitPerDay, usageCount, apiKeyLast4, description, webUrl, timestamps; full = raw (inputSchema, resultTemplate, handoffUrl, layoutConfig, all copy fields — still never apiKey itself, only apiKeyLast4).",
-    ].join(" "),
+    "Fetch one tool page by id. full includes inputSchema, resultTemplate, handoffUrl, layoutConfig and copy fields. apiKey is never returned, only apiKeyLast4.",
     {
-      toolId: z.string().describe("Tool ID."),
+      toolId: z.string(),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -288,46 +239,35 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_create ───────────────────────────────────────────────────────
   server.tool(
     "tool_create",
-    [
-      "Create a tool page (a form at /tools/{slug} on the brand's domain) with the full spec in one call.",
-      `endpointUrl: ${ENDPOINT_URL_DESC}`,
-      `apiKey: ${API_KEY_DESC}`,
-      `resultTemplate: ${RESULT_TEMPLATE_DESC}`,
-      `handoffMode: ${HANDOFF_MODE_DESC}`,
-      `handoffUrl: ${HANDOFF_URL_DESC}`,
-      `layout: ${LAYOUT_DESC}`,
-      `failureMessage: ${FAILURE_MESSAGE_DESC}`,
-      `usageCountStart: ${USAGE_COUNT_START_DESC}`,
-      "A freshly created tool always starts unpublished — call tool_preview until missingKeys is empty, then tool_publish.",
-    ].join(" "),
+    "Create a tool page (a form at /tools/{slug} on the brand's domain) with the full spec in one call. It starts unpublished: call tool_preview until missingKeys is empty, then tool_publish.",
     {
-      name: z.string().min(1).describe("Tool name."),
-      slug: z.string().min(1).describe("URL slug — the tool renders at /tools/{slug} on the brand's domain."),
+      name: z.string().min(1),
+      slug: z.string().min(1).describe("URL slug for /tools/{slug}."),
       description: z.string().nullable().optional(),
-      endpointUrl: z.string().nullable().optional().describe(ENDPOINT_URL_DESC),
+      endpointUrl: z.string().nullable().optional().describe(`Client's backend URL that submissions are sent to, as {toolSlug, runId, inputs, visitor} with header "Authorization: Bearer {apiKey}". Omit or null for a lead-capture tool with no backend call: inputs are just echoed into resultTemplate/handoffUrl.`),
       endpointMethod: z
         .enum(["GET", "POST"])
         .optional()
-        .describe("How the visitor's inputs reach endpointUrl. POST (default): a JSON body. GET: appended as a query string."),
-      apiKey: z.string().nullable().optional().describe(API_KEY_DESC),
-      isAsync: z.boolean().optional().describe("True when endpointUrl responds 202 and calls back later (ToolRun polling)."),
-      inputSchema: z.array(ToolInputFieldSchema).optional().describe("The form fields the visitor fills in. product layout keeps only the first one — see layout."),
-      resultType: z.enum(RESULT_TYPES).optional().describe("Fallback rendering (json/text/url) used only when resultTemplate is null."),
+        .describe("Default POST (JSON body). GET appends a query string."),
+      apiKey: z.string().nullable().optional().describe("Write-only bearer token for endpointUrl. Responses only show apiKeyLast4."),
+      isAsync: z.boolean().optional().describe("True if endpointUrl responds 202 and calls back later."),
+      inputSchema: z.array(ToolInputFieldSchema).optional().describe("Form fields. product layout renders only the first."),
+      resultType: z.enum(RESULT_TYPES).optional().describe("Fallback rendering, used only when resultTemplate is null."),
       conversionCopy: z.string().nullable().optional(),
       ctaHeadline: z.string().nullable().optional(),
       benefitBullets: z.array(z.string()).optional(),
       usageLabel: z.string().nullable().optional(),
       showUsageCount: z.boolean().optional(),
-      sampleOutput: z.string().nullable().optional().describe("Free-text sample of what the client endpoint returns — used as the default sampleResponse for tool_preview when omitted there."),
-      usageLimitPerDay: z.number().int().positive().nullable().optional().describe("Caps executions per visitor (guest token or IP) per UTC day. null (default): no limit. Over limit -> 429 LIMIT_REACHED."),
+      sampleOutput: z.string().nullable().optional().describe("Sample endpoint response. Default sampleResponse for tool_preview."),
+      usageLimitPerDay: z.number().int().positive().nullable().optional().describe("Max runs per visitor per UTC day. null (default) = no limit."),
       showTestimonials: z.boolean().optional(),
-      resultTemplate: z.string().nullable().optional().describe(RESULT_TEMPLATE_DESC),
-      handoffMode: z.enum(HANDOFF_MODES).optional().describe(HANDOFF_MODE_DESC),
-      handoffUrl: z.string().nullable().optional().describe(HANDOFF_URL_DESC),
-      layout: z.enum(TOOL_LAYOUTS).optional().describe(LAYOUT_DESC),
-      layoutConfig: ToolLayoutConfigSchema,
-      failureMessage: z.string().nullable().optional().describe(FAILURE_MESSAGE_DESC),
-      usageCountStart: z.number().int().nonnegative().optional().describe(USAGE_COUNT_START_DESC),
+      resultTemplate: z.string().nullable().optional().describe("Mustache-style HTML. Placeholders: {{path.to.value}} from the endpoint's JSON response and {{input.<key>}} from the form. No loops or conditionals. Missing values render empty. Scripts, inline handlers and iframes are stripped or rejected. null uses resultType. Publish only after tool_preview shows empty missingKeys."),
+      handoffMode: z.enum(HANDOFF_MODES).optional().describe("result: show resultTemplate with a Continue button to handoffUrl (hidden if null). redirect: skip the result and redirect when the response (or async poll) resolves."),
+      handoffUrl: z.string().nullable().optional().describe("Where the visitor goes after or instead of the result. Same placeholders as resultTemplate, URL-encoded, e.g. https://client.com/signup?score={{score}}&email={{input.email}}. A top-level redirectUrl in the endpoint's response overrides it."),
+      layout: z.enum(TOOL_LAYOUTS).optional().describe("Default split (copy-led, any number of fields). video: a walkthrough replaces the description; no chips, deliverables or sample band; cannot publish without layoutConfig.videoUrl. product: dark hero with screenshot; renders only ONE input field, extra ones are silently dropped."),
+      layoutConfig: ToolLayoutConfigSchema.describe("Page content for the chosen layout. Keys that don't apply to it are ignored."),
+      failureMessage: z.string().nullable().optional().describe("Shown when the endpoint call fails. null = generic message."),
+      usageCountStart: z.number().int().nonnegative().optional().describe("Seed for the public usage counter; real runs are added to it."),
       brandId: brandOpt,
     },
     async ({
@@ -389,22 +329,14 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_generate ─────────────────────────────────────────────────────
   server.tool(
     "tool_generate",
-    (() => {
-      const eta = etaFor("brand_tool_generate");
-      return [
-        "Async. AI-drafts a tool page (name, slug, inputSchema, marketing copy) from a plain-language description of what the client's endpoint does.",
-        "Returns { operationId, status } — poll get_job until state=completed; the completed result carries { toolId, slug }.",
-        "The draft also proposes resultTemplate/handoffUrl — best results when pastedSampleOutput is supplied. Refine with tool_update, iterate with tool_preview until missingKeys is empty, then tool_publish.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "AI-drafts a tool page (name, slug, inputSchema, copy) from a description of what the client's endpoint does. Async (~20-40 s): returns operationId; poll get_job until completed, result has toolId and slug. pastedSampleOutput gives better resultTemplate/handoffUrl. Then tool_update, tool_preview until missingKeys is empty, tool_publish.",
     {
-      description: z.string().min(1).describe("Plain-language description of what this tool does for the visitor."),
-      endpointUrl: z.string().nullable().optional().describe("The client's backend URL this tool will call. Omit or pass null for kind \"none\" — a pure lead-capture tool with no backend call."),
+      description: z.string().min(1).describe("What the tool does for the visitor, plain language."),
+      endpointUrl: z.string().nullable().optional().describe("Client backend URL the tool calls. Omit or null = lead capture only, no backend call."),
       endpointMethod: z.enum(["GET", "POST"]).optional(),
-      apiKey: z.string().nullable().optional().describe(API_KEY_DESC),
-      inputsOutputs: z.string().min(1).describe("Plain-language description of what the form should collect and what the endpoint returns."),
-      pastedSampleOutput: z.string().nullable().optional().describe("A sample JSON response from the client's own API. When supplied, the draft also proposes a resultTemplate and handoffUrl from it; stored on the tool as sampleOutput."),
+      apiKey: z.string().nullable().optional().describe("Write-only Bearer token for endpointUrl; responses show only apiKeyLast4."),
+      inputsOutputs: z.string().min(1).describe("What the form collects and what the endpoint returns."),
+      pastedSampleOutput: z.string().nullable().optional().describe("Sample JSON response from the client API; used to propose resultTemplate and handoffUrl; saved as sampleOutput."),
       brandId: brandOpt,
     },
     async ({ description, endpointUrl, endpointMethod, apiKey, inputsOutputs, pastedSampleOutput, brandId }) => {
@@ -422,29 +354,18 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_update ───────────────────────────────────────────────────────
   server.tool(
     "tool_update",
-    [
-      "Partial update of a tool page — only supplied fields change.",
-      `endpointUrl: ${ENDPOINT_URL_DESC}`,
-      `apiKey: ${API_KEY_DESC}`,
-      `resultTemplate: ${RESULT_TEMPLATE_DESC}`,
-      `handoffMode: ${HANDOFF_MODE_DESC}`,
-      `handoffUrl: ${HANDOFF_URL_DESC}`,
-      `layout: ${LAYOUT_DESC}`,
-      `failureMessage: ${FAILURE_MESSAGE_DESC}`,
-      `usageCountStart: ${USAGE_COUNT_START_DESC}`,
-      "isPublished is accepted here but prefer tool_publish — it fires the same publish hooks (llms.txt, IndexNow, link graph) without resending the whole tool body.",
-    ].join(" "),
+    "Partial update of a tool page: only supplied fields change. Publish with tool_publish, only after tool_preview shows empty missingKeys.",
     {
       toolId: z.string().describe("Tool ID to update."),
       name: z.string().min(1).optional(),
       slug: z.string().min(1).optional(),
       description: z.string().nullable().optional(),
-      endpointUrl: z.string().nullable().optional().describe(ENDPOINT_URL_DESC),
+      endpointUrl: z.string().nullable().optional().describe(`Client backend URL that PostKing calls (per endpointMethod) with { toolSlug, runId, inputs, visitor } and header "Authorization: Bearer {apiKey}". null = kind "none": lead capture, no backend call; result echoes visitor inputs through resultTemplate/handoffUrl.`),
       endpointMethod: z.enum(["GET", "POST"]).optional(),
-      apiKey: z.string().nullable().optional().describe(API_KEY_DESC),
+      apiKey: z.string().nullable().optional().describe("Write-only Bearer token for endpointUrl; responses show only apiKeyLast4. Required when endpointUrl moves to another host and a key is stored. null removes it."),
       isAsync: z.boolean().optional(),
-      inputSchema: z.array(ToolInputFieldSchema).optional().describe("The form fields the visitor fills in. product layout keeps only the first one — see layout."),
-      isPublished: z.boolean().optional().describe("Prefer tool_publish for this — see the tool description."),
+      inputSchema: z.array(ToolInputFieldSchema).optional().describe("Visitor form fields. product layout keeps only the first."),
+      isPublished: z.boolean().optional().describe("Prefer tool_publish: same publish hooks, no body resend."),
       resultType: z.enum(RESULT_TYPES).optional(),
       conversionCopy: z.string().nullable().optional(),
       ctaHeadline: z.string().nullable().optional(),
@@ -454,13 +375,13 @@ export function registerBrandToolsTools(server: McpServer) {
       sampleOutput: z.string().nullable().optional(),
       usageLimitPerDay: z.number().int().positive().nullable().optional(),
       showTestimonials: z.boolean().optional(),
-      resultTemplate: z.string().nullable().optional().describe(RESULT_TEMPLATE_DESC),
-      handoffMode: z.enum(HANDOFF_MODES).optional().describe(HANDOFF_MODE_DESC),
-      handoffUrl: z.string().nullable().optional().describe(HANDOFF_URL_DESC),
-      layout: z.enum(TOOL_LAYOUTS).optional().describe(LAYOUT_DESC),
-      layoutConfig: ToolLayoutConfigSchema,
-      failureMessage: z.string().nullable().optional().describe(FAILURE_MESSAGE_DESC),
-      usageCountStart: z.number().int().nonnegative().optional().describe(USAGE_COUNT_START_DESC),
+      resultTemplate: z.string().nullable().optional().describe("HTML with {{path.to.value}} (dotted path into endpoint response JSON) and {{input.<key>}} (submitted value). No loops or conditionals ({{#if}}/{{#each}} stay literal). Missing value renders empty. Scripts, inline handlers, iframes are stripped/rejected. null = plain rendering by resultType."),
+      handoffMode: z.enum(HANDOFF_MODES).optional().describe(`"result": show resultTemplate with Continue button to handoffUrl (hidden if null). "redirect": skip result screen, redirect once response (or async poll) resolves.`),
+      handoffUrl: z.string().nullable().optional().describe("Where the visitor goes after or instead of the result. Same placeholders as resultTemplate, URL-encoded, e.g. https://client.com/signup?email={{input.email}}. A top-level redirectUrl in the endpoint response overrides it."),
+      layout: z.enum(TOOL_LAYOUTS).optional().describe("Default split (copy-led, any number of fields). video: walkthrough replaces description, no chips/deliverables/sample band; can't publish without layoutConfig.videoUrl. product: dark hero with screenshot; renders only the FIRST input field, extras silently dropped."),
+      layoutConfig: ToolLayoutConfigSchema.describe("Page content per layout. Keys not used by the current layout are not rendered."),
+      failureMessage: z.string().nullable().optional().describe("Shown when endpoint call fails. null = generic copy."),
+      usageCountStart: z.number().int().nonnegative().optional().describe("Seed added to real run count for the public usage counter. Non-negative integer."),
       brandId: brandOpt,
     },
     async ({
@@ -527,14 +448,10 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_publish ──────────────────────────────────────────────────────
   server.tool(
     "tool_publish",
-    [
-      "Flip a tool page's published state.",
-      "Publishing (false -> true) fires background hooks once: AI conversion-copy backfill (if unset), llms.txt, IndexNow submission, and the SEO link graph.",
-      "Publish only after tool_preview shows an empty missingKeys array — a template referencing a field the client's response never returns will render blank for every visitor.",
-    ].join(" "),
+    "Publish or unpublish a tool page. First publish also triggers one-time AI conversion copy (if unset), llms.txt, IndexNow and SEO link graph. Publish only after tool_preview shows an empty missingKeys, else template fields render blank for visitors.",
     {
-      toolId: z.string().describe("Tool ID to publish or unpublish."),
-      isPublished: z.boolean().describe("true to publish, false to unpublish."),
+      toolId: z.string(),
+      isPublished: z.boolean().describe("true publishes, false unpublishes."),
       brandId: brandOpt,
     },
     async ({ toolId, isPublished, brandId }) => {
@@ -549,7 +466,7 @@ export function registerBrandToolsTools(server: McpServer) {
     "tool_delete",
     ["Permanently delete a tool page."].join(" "),
     {
-      toolId: z.string().describe("Tool ID to delete."),
+      toolId: z.string(),
       brandId: brandOpt,
     },
     async ({ toolId, brandId }) => {
@@ -562,16 +479,11 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_preview ──────────────────────────────────────────────────────
   server.tool(
     "tool_preview",
-    [
-      "Render a tool's stored resultTemplate/handoffUrl against sample data — the same renderer execute uses on a real submission — without calling the client's endpoint.",
-      "Falls back to the tool's stored sampleOutput (parsed as JSON when it parses) when sampleResponse is omitted.",
-      "Check missingKeys is empty before calling tool_publish — a non-empty list means the template references a field the sample (or the client's real response) doesn't have, which will render blank for every real visitor.",
-      "The returned html is truncated to 4000 characters (htmlTruncated flags this) — the full rendered page is what visitors see live; this is for spot-checking the template.",
-    ].join(" "),
+    "Render a tool's stored resultTemplate/handoffUrl against sample data, without calling the client's endpoint. Check missingKeys is empty before tool_publish: missing fields render blank for every visitor. html is truncated to 4000 chars (htmlTruncated flag).",
     {
-      toolId: z.string().describe("Tool ID to preview."),
-      sampleResponse: jsonValue.optional().describe("A sample of the client endpoint's JSON response, used to render resultTemplate/handoffUrl. Falls back to the tool's stored sampleOutput when omitted."),
-      sampleInputs: jsonObject.optional().describe("Sample visitor form values, for {{input.<key>}} placeholders. Defaults to {}."),
+      toolId: z.string(),
+      sampleResponse: jsonValue.optional().describe("Sample JSON response from the client endpoint. Omit to use the tool's stored sampleOutput."),
+      sampleInputs: jsonObject.optional().describe("Sample visitor form values for {{input.<key>}} placeholders. Default {}."),
       brandId: brandOpt,
     },
     async ({ toolId, sampleResponse, sampleInputs, brandId }) => {
@@ -601,14 +513,11 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_runs ─────────────────────────────────────────────────────────
   server.tool(
     "tool_runs",
-    [
-      "Execution history for a tool page — one row per visitor submission (sync or async), newest first, joined against the async ToolRun result when present.",
-      "short {id,createdAt,runStatus}; medium adds ip, cookieId, runError, hasResult; full = raw.",
-    ].join(" "),
+    "Execution history of a tool page: one row per visitor submission (sync or async), newest first.",
     {
-      toolId: z.string().describe("Tool ID."),
-      page: z.number().int().positive().optional().default(1).describe("Defaults to 1."),
-      limit: z.number().int().min(1).max(50).optional().default(10).describe("Max rows per page (default 10, max 50)."),
+      toolId: z.string(),
+      page: z.number().int().positive().optional().default(1),
+      limit: z.number().int().min(1).max(50).optional().default(10),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -644,14 +553,11 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_leads ────────────────────────────────────────────────────────
   server.tool(
     "tool_leads",
-    [
-      "Leads captured through a tool page's execute flow, newest first, cursor-paginated.",
-      "short {id,email,createdAt}; medium adds source, lastToolRunId, lastToolInputs; full = raw (includes lastToolResult).",
-    ].join(" "),
+    "Leads captured by a tool page, newest first, cursor-paginated. lastToolResult only at detail=full.",
     {
-      toolId: z.string().describe("Tool ID."),
-      limit: z.number().int().min(1).max(50).optional().default(10).describe("Max rows to return (default 10, max 50)."),
-      cursor: z.string().optional().describe("A lead id from the previous call's nextCursor, to continue."),
+      toolId: z.string(),
+      limit: z.number().int().min(1).max(50).optional().default(10),
+      cursor: z.string().optional().describe("nextCursor from the previous call."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },

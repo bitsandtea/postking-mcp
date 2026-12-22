@@ -10,13 +10,13 @@ import { apiPath } from "../apiPath.js";
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
 const DayMediumConfig = z.object({
-  medium: z.string().describe("Platform medium: x/twitter | linkedin | instagram | facebook | threads | blog"),
+  medium: z.string().describe("x/twitter | linkedin | instagram | facebook | threads | blog"),
   postsPerDay: z.number().int().min(1).max(5),
   voiceProfileId: z.string().optional().nullable(),
 });
 
 const DayConfig = z.object({
-  dayOfWeek: z.number().int().min(0).max(6).describe("0=Sunday … 6=Saturday"),
+  dayOfWeek: z.number().int().min(0).max(6).describe("0=Sunday ... 6=Saturday."),
   mediums: z.array(DayMediumConfig),
 });
 
@@ -24,12 +24,7 @@ export function registerWeeklyScheduleTools(server: McpServer) {
   // ── Get weekly schedule ───────────────────────────────────────────────────
   server.tool(
     "get_weekly_schedule",
-    [
-      "Retrieve the current weekly content schedule for the active brand.",
-      "Returns enabled status, lead time, timezone, and per-day platform configs.",
-      "If no schedule is configured yet, returns suggested defaults.",
-      "Includes a viewInBrowser link to open the calendar page in the app.",
-    ].join(" "),
+    "Get the brand's weekly content schedule: enabled, lead time, timezone, per-day platform configs. Returns suggested defaults if none is configured. Includes viewInBrowser calendar link.",
     { brandId: brandOpt, detail: detailParam("full") },
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
@@ -60,14 +55,9 @@ export function registerWeeklyScheduleTools(server: McpServer) {
   // ── Set / upsert weekly schedule ──────────────────────────────────────────
   server.tool(
     "set_weekly_schedule",
-    [
-      "Create or replace the weekly content schedule for the active brand.",
-      "dayConfigs: array of { dayOfWeek (0=Sun…6=Sat), mediums: [{ medium, postsPerDay }] }.",
-      "Mediums: x/twitter | linkedin | instagram | facebook | threads | blog.",
-      "After setting, call enable_weekly_schedule to activate it.",
-    ].join(" "),
+    "Create or replace the active brand's weekly content schedule. Then call enable_weekly_schedule to activate it.",
     {
-      enabled: z.boolean().optional().default(true).describe("Whether the schedule is active"),
+      enabled: z.boolean().optional().default(true),
       leadTimeDays: z
         .number()
         .int()
@@ -75,16 +65,16 @@ export function registerWeeklyScheduleTools(server: McpServer) {
         .max(7)
         .optional()
         .default(3)
-        .describe("How many days ahead to generate content (1–7)"),
+        .describe("Days ahead to generate content."),
       timezone: z
         .string()
         .optional()
         .default("America/New_York")
-        .describe("Timezone for scheduling, e.g. 'Europe/London'"),
-      voiceProfileId: z.string().optional().nullable().describe("Default voice profile ID (optional)"),
+        .describe("e.g. 'Europe/London'."),
+      voiceProfileId: z.string().optional().nullable().describe("Default voice profile id."),
       dayConfigs: z
         .array(DayConfig)
-        .describe("Array of day configs. Omit a day to have no posts that day."),
+        .describe("One entry per posting day; omitted days get no posts."),
       brandId: brandOpt,
     },
     async ({ enabled, leadTimeDays, timezone, voiceProfileId, dayConfigs, brandId }) => {
@@ -133,9 +123,9 @@ export function registerWeeklyScheduleTools(server: McpServer) {
   // ── Delete schedule ───────────────────────────────────────────────────────
   server.tool(
     "delete_weekly_schedule",
-    "Permanently remove the weekly schedule for the active brand. Pass confirm: true to proceed.",
+    "Permanently delete the active brand's weekly schedule. Requires confirm: true.",
     {
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      confirm: z.literal(true),
       brandId: brandOpt,
     },
     async ({ brandId }) => {
@@ -150,14 +140,10 @@ export function registerWeeklyScheduleTools(server: McpServer) {
   // ── Run schedule for a specific day ──────────────────────────────────────
   server.tool(
     "run_weekly_schedule_day",
-    [
-      "Trigger the smart-week content generation engine for a specific date.",
-      "This immediately queues posts for that day's schedule configuration.",
-      "Use YYYY-MM-DD format for the date. Returns postsCreated count.",
-    ].join(" "),
+    "Run smart-week content generation for one date: immediately queues posts per that day's schedule config. Returns postsCreated.",
     {
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format").describe("Date to run, e.g. '2026-05-01'"),
-      language: languageParam("Set the brand's standing language with set_brand_content_language instead when every future generation should use it."),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format").describe("YYYY-MM-DD, e.g. 2026-05-01"),
+      language: languageParam("Output language for this run. Omit for the brand's language. For a standing change use set_brand_content_language."),
       brandId: brandOpt,
     },
     async ({ date, language, brandId }) => {

@@ -47,12 +47,7 @@ const urlList = (what: string) => z.array(z.string()).max(100).optional().descri
 export function registerWebsiteLinksTools(server: McpServer) {
   server.tool(
     "get_brand_website_links",
-    [
-      "List the brand's official profile and listing links (LinkedIn, X, YouTube, Facebook, Instagram, GitHub, Chrome Web Store, other).",
-      "These are NOT the main site URL — that is never touched by these tools.",
-      "Recognised profiles/listings feed Organization.sameAs in exported JSON-LD; `sameAs` in the result is exactly what will be emitted.",
-      "short = URL strings; medium adds {kind, platform, inSameAs} per link; full = raw.",
-    ].join(" "),
+    "List the brand's official profile and listing links (social, GitHub, Chrome Web Store, other). Not the main site URL, which these tools never change. `sameAs` in the result is exactly what goes into Organization.sameAs in exported JSON-LD.",
     { detail: detailParam("medium"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
@@ -64,18 +59,11 @@ export function registerWebsiteLinksTools(server: McpServer) {
 
   server.tool(
     "update_brand_website_links",
-    [
-      "Add, remove or replace the brand's official profile/listing links (https only; max 100).",
-      "These are profiles and app-store listings, not the main site URL (which is never changed).",
-      "They feed Organization.sameAs in exported JSON-LD, so only add pages that officially represent the brand.",
-      "URLs are normalized (host lowercased, trailing slash and tracking params stripped) and deduped case-insensitively.",
-      "Applied in order: replace (whole list), then remove, then add. Provide at least one of add/remove/replace; replace with [] clears the list.",
-      "Returns the resulting links and the derived sameAs list.",
-    ].join(" "),
+    "Add, remove or replace the brand's official profile and app-store listing links (https, max 100 total). Not the main site URL, which never changes. They feed JSON-LD Organization.sameAs, so add only pages that officially represent the brand. URLs are normalized and deduped case-insensitively. Order: replace, remove, add. Pass at least one. Returns links and sameAs.",
     {
-      add: urlList("https:// URLs to add. Already-present ones are ignored."),
-      remove: urlList("URLs to remove (matched after normalization, case-insensitive)."),
-      replace: urlList("Replace the entire list with exactly these URLs. Use with care."),
+      add: urlList("https:// URLs to add. Already-present ones are ignored.").describe("Existing ones ignored."),
+      remove: urlList("URLs to remove (matched after normalization, case-insensitive).").describe("Matched after normalization, case-insensitive."),
+      replace: urlList("Replace the entire list with exactly these URLs. Use with care.").describe("Replaces the whole list; [] clears it."),
       detail: detailParam("medium"),
       brandId: brandOpt,
     },
@@ -93,12 +81,7 @@ export function registerWebsiteLinksTools(server: McpServer) {
 
   server.tool(
     "enrich_brand_website_links",
-    [
-      "Scan the brand's own site pages for official profile links (LinkedIn, X, YouTube, Facebook, Instagram, GitHub) and app-store listings (Chrome Web Store) and add any new ones.",
-      "Only ever ADDS — never removes or changes existing links, and never touches the main site URL.",
-      "Added links feed Organization.sameAs in exported JSON-LD.",
-      "Returns { added, alreadyPresent, pagesScanned } plus the full resulting links and sameAs. Fetches live pages, so it can take several seconds.",
-    ].join(" "),
+    "Scan the brand's site for official profile links (LinkedIn, X, YouTube, Facebook, Instagram, GitHub) and Chrome Web Store listings, and add new ones. Only adds; never changes or removes existing links or the main site URL. Added links go into JSON-LD sameAs. Returns added links and the resulting set. Fetches live pages, so may take several seconds.",
     { detail: detailParam("medium"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);

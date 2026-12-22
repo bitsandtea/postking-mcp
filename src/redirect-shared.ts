@@ -15,9 +15,9 @@ export const linkRelParam = z
   .array(
     z
       .object({
-        href: z.string().optional().describe("Exact link URL (normalized) to match."),
-        domain: z.string().optional().describe("Host to match, including its subdomains."),
-        rel: z.array(z.enum(REL_TOKENS)).describe("Exact set of nofollow/sponsored/ugc tokens for matching links ([] clears them). Other rel tokens (noopener, noreferrer) are preserved."),
+        href: z.string().optional().describe("Exact link URL."),
+        domain: z.string().optional().describe("Host, includes subdomains."),
+        rel: z.array(z.enum(REL_TOKENS)).describe("[] clears."),
       })
       .strict()
   )
@@ -27,15 +27,7 @@ export const ctaRelParam = z
   .array(z.enum(REL_TOKENS))
   .describe("rel tokens for this CTA's link (nofollow/sponsored/ugc). [] clears.");
 
-const REDIRECT_TO_COMMON =
-  "Omit to auto-create a 301 from the old URL to the suggested closest page (only if the page was live); \"none\" keeps a plain 404; \"gone\" returns 410; or pass a URL / /path for a 301 to that target.";
-
-/** Description for redirectTo on unpublish/delete calls. */
-export function redirectToDescription(what: string): string {
-  return `What happens to the old URL when ${what}. ${REDIRECT_TO_COMMON}`;
-}
-
-export const redirectToParam = (what: string) => z.string().optional().describe(redirectToDescription(what));
+export const redirectToParam = (description: string) => z.string().optional().describe(description);
 
 export interface RedirectInfo {
   id?: string;

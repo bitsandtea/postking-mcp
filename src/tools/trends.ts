@@ -47,24 +47,18 @@ export function registerTrendsTools(server: McpServer) {
   // ACCOUNT-SCOPED — no requireBrandId, no brandId param
   server.tool(
     "trends_list",
-    [
-      "Browse top-trending posts (with deconstructions) for a niche + platform.",
-      "Account/niche-scoped — NOT tied to a specific brand.",
-      "Each post includes hook, template, pattern, and virality reason from the deconstruction.",
-      "The crawler runs every 3 days; use days=3 (default) for the freshest batch.",
-      "Supported niches: ai-saas, marketing, web3. Supported platforms: x.",
-    ].join(" "),
+    "Top trending posts for a niche and platform, each with hook, template, pattern and why it went viral. Not brand-specific. Crawled every 3 days.",
     {
       niche: z
         .string()
         .optional()
         .describe(
-          "Niche to filter by. One of: ai-saas, marketing, web3. Defaults to ai-saas."
+          "ai-saas (default) | marketing | web3"
         ),
       platform: z
         .string()
         .optional()
-        .describe("Platform to filter by. Currently only 'x' is supported. Defaults to x."),
+        .describe("Only x (default)."),
       days: z
         .number()
         .int()
@@ -72,7 +66,7 @@ export function registerTrendsTools(server: McpServer) {
         .max(30)
         .optional()
         .describe(
-          "Look-back window in days (1–30). Defaults to 3 (the freshest crawler batch)."
+          "Look-back days, default 3 (freshest batch)."
         ),
       limit: z
         .number()
@@ -80,12 +74,12 @@ export function registerTrendsTools(server: McpServer) {
         .min(1)
         .max(50)
         .optional()
-        .describe("Maximum number of posts to return (1–50). Defaults to 20."),
+        .describe("Default 20."),
       sort: z
         .enum(["engagement", "recent"])
         .optional()
         .describe(
-          "Sort order: 'engagement' = highest engagement score first (default); 'recent' = newest crawled first."
+          "Default engagement; recent = newest crawled."
         ),
     },
     async ({ niche, platform, days, limit, sort }) => {
@@ -104,18 +98,13 @@ export function registerTrendsTools(server: McpServer) {
   // ── template_list ────────────────────────────────────────────────────────────
   server.tool(
     "template_list",
-    [
-      "List the brand's saved content templates.",
-      "short {id,title,category}; medium adds platforms,isFavorite,bodyPreview (160 chars); full = raw.",
-      "Pass category to filter (e.g. 'hook', 'cta', 'thread').",
-      "Results are ordered by isFavorite desc, then usageCount desc.",
-    ].join(" "),
+    "List the brand's saved content templates, favorites first, then most used.",
     {
       detail: detailParam("short"),
       category: z
         .string()
         .optional()
-        .describe("Filter templates by category (e.g. 'hook', 'cta', 'thread'). Omit for all."),
+        .describe("e.g. 'hook', 'cta', 'thread'. Omit for all."),
       brandId: brandOpt,
     },
     async ({ detail, category, brandId }) => {
@@ -160,43 +149,37 @@ export function registerTrendsTools(server: McpServer) {
   // ── template_create ──────────────────────────────────────────────────────────
   server.tool(
     "template_create",
-    [
-      "Create one or more content templates for the brand.",
-      "Pass a single template object, or pass the 'templates' array param for bulk creation.",
-      "If both are supplied, 'templates' (bulk) takes precedence.",
-      "Returns the created template record(s).",
-      "Calls the PostKing Agent API (`POST /api/agent/v1/brands/{brandId}/content-templates`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/social/generate-and-schedule.",
-    ].join(" "),
+    "Create brand content templates. Pass single-template fields (title and body required), or templates[] for bulk, which takes precedence.",
     {
-      title: z.string().min(1).optional().describe("Template title (required for single creation)."),
+      title: z.string().min(1).optional().describe("Required for single creation."),
       body: z
         .string()
         .min(1)
         .optional()
-        .describe("Template body with placeholders, e.g. '[HOOK] … [CTA]' (required for single creation)."),
+        .describe("Text with placeholders, e.g. '[HOOK] ... [CTA]'. Required for single creation."),
       example: z
         .string()
         .nullable()
         .optional()
-        .describe("An example post filled in using this template."),
+        .describe("Filled-in example post."),
       category: z
         .string()
         .nullable()
         .optional()
-        .describe("Category label (e.g. 'hook', 'thread', 'cta')."),
+        .describe("e.g. hook, thread, cta."),
       pattern: z
         .string()
         .nullable()
         .optional()
-        .describe("The rhetorical or structural pattern described in plain language."),
+        .describe("Rhetorical or structural pattern in plain language."),
       platforms: z
         .array(z.string())
         .optional()
-        .describe("Platforms this template is best suited for (e.g. ['x', 'linkedin'])."),
+        .describe("e.g. ['x','linkedin']."),
       isFavorite: z
         .boolean()
         .optional()
-        .describe("Mark as favorite to surface it first in template lists."),
+        .describe("Listed first."),
       templates: z
         .array(
           z.object({
@@ -210,7 +193,7 @@ export function registerTrendsTools(server: McpServer) {
           })
         )
         .optional()
-        .describe("Bulk-create multiple templates in one call. Overrides the single-template fields when present."),
+        .describe("Bulk create; overrides single fields."),
       brandId: brandOpt,
     },
     async ({ title, body, example, category, pattern, platforms, isFavorite, templates, brandId }) => {
@@ -229,21 +212,16 @@ export function registerTrendsTools(server: McpServer) {
   // ── template_update ──────────────────────────────────────────────────────────
   server.tool(
     "template_update",
-    [
-      "Update an existing content template.",
-      "All fields are optional — only supplied fields are changed.",
-      "Use isFavorite=true/false to toggle favorite status.",
-      "Calls the PostKing Agent API (`PATCH /api/agent/v1/brands/{brandId}/content-templates/{templateId}`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/social/generate-and-schedule.",
-    ].join(" "),
+    "Update a content template. Only supplied fields change.",
     {
-      templateId: z.string().describe("ID of the content template to update."),
-      title: z.string().min(1).optional().describe("New title."),
-      body: z.string().min(1).optional().describe("New template body."),
-      example: z.string().nullable().optional().describe("New example post."),
-      category: z.string().nullable().optional().describe("New category label."),
-      pattern: z.string().nullable().optional().describe("New pattern description."),
-      platforms: z.array(z.string()).optional().describe("Updated platform list."),
-      isFavorite: z.boolean().optional().describe("Set true to favorite, false to un-favorite."),
+      templateId: z.string(),
+      title: z.string().min(1).optional(),
+      body: z.string().min(1).optional(),
+      example: z.string().nullable().optional().describe("Example post."),
+      category: z.string().nullable().optional().describe("Category label."),
+      pattern: z.string().nullable().optional().describe("Pattern description."),
+      platforms: z.array(z.string()).optional(),
+      isFavorite: z.boolean().optional(),
       brandId: brandOpt,
     },
     async ({ templateId, title, body, example, category, pattern, platforms, isFavorite, brandId }) => {
@@ -287,21 +265,16 @@ export function registerTrendsTools(server: McpServer) {
   // ── template_extract ─────────────────────────────────────────────────────────
   server.tool(
     "template_extract",
-    [
-      "AI extracts a reusable content template from a pasted post text.",
-      "Synchronous (seconds) — no polling needed.",
-      "Pass save=true to also persist the template to the brand's library.",
-      "Returns the extracted template object; if saved, includes the new template id.",
-    ].join(" "),
+    "Extract a reusable content template from pasted post text. Synchronous, no polling. Returns the template, plus its id if saved.",
     {
       postText: z
         .string()
         .min(10)
-        .describe("The full text of the post to deconstruct into a reusable template (min 10 chars)."),
+        .describe("Full post text."),
       save: z
         .boolean()
         .optional()
-        .describe("When true, the extracted template is saved to the brand's template library."),
+        .describe("true saves it to the brand's template library."),
       brandId: brandOpt,
     },
     async ({ postText, save, brandId }) => {
@@ -319,36 +292,30 @@ export function registerTrendsTools(server: McpServer) {
   // ── template_pick ────────────────────────────────────────────────────────────
   server.tool(
     "template_pick",
-    [
-      "RE-RANKER: AI scores a caller-supplied list of candidate templates and picks the N best-fitting ones for a given theme or topic.",
-      "This tool does NOT read stored templates server-side — the caller must supply the candidates explicitly (e.g. call template_list first, then pass the results here).",
-      "Synchronous — no polling needed.",
-      "Pass the templates array from template_list (full detail) as candidates.",
-      "Returns { templateIds } — an ordered array of the winning template IDs.",
-    ].join(" "),
+    "AI picks the best N of the candidate templates you pass for a theme. Does not read stored templates: call template_list with detail='full' first and pass the results. Synchronous. Returns templateIds, ordered.",
     {
       count: z
         .number()
         .int()
         .min(1)
         .max(20)
-        .describe("How many templates to pick (1–20)."),
+        .describe("How many to pick."),
       theme: z
         .string()
         .min(1)
-        .describe("The topic or theme the agent should optimise for (e.g. 'AI productivity tips')."),
+        .describe("Topic or theme to match, e.g. 'AI productivity tips'."),
       templates: z
         .array(
           z.object({
-            id: z.string().describe("Template ID."),
-            title: z.string().describe("Template title."),
-            body: z.string().describe("Template body."),
-            category: z.string().nullable().describe("Template category (null if unset)."),
+            id: z.string(),
+            title: z.string(),
+            body: z.string(),
+            category: z.string().nullable().describe("null if unset."),
           })
         )
         .min(1)
         .describe(
-          "Candidate templates to evaluate. Use template_list with detail='full' and pass the relevant fields."
+          "Candidates from template_list."
         ),
       brandId: brandOpt,
     },

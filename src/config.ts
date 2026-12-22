@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { loadStoredToken } from "./auth.js";
-
-const DEFAULT_API_URL = "https://try.postking.app";
+import { loadStoredToken, DEFAULT_API_URL } from "./auth.js";
 
 function resolveApiUrl(): string {
   return process.env.POSTKING_API_URL || DEFAULT_API_URL;
@@ -88,6 +86,26 @@ const sessionStore = new AsyncLocalStorage<string | null>();
  */
 const userIdStore = new AsyncLocalStorage<string | null>();
 
+/** The credential behind the current hosted request. Unset on stdio. */
+export interface ClientContext {
+  /** Stable across reconnects and OAuth token refreshes. */
+  clientKey: string;
+  /** Brands this token may use; null when unrestricted. */
+  allowedBrandIds: string[] | null;
+  /** Re-reads the allow-list past the introspection cache. */
+  refreshAllowedBrandIds: () => Promise<string[] | null>;
+}
+
+const clientStore = new AsyncLocalStorage<ClientContext>();
+
+export function runWithClient<T>(client: ClientContext, fn: () => Promise<T> | T): Promise<T> | T {
+  return clientStore.run(client, fn);
+}
+
+export function getClientContext(): ClientContext | null {
+  return clientStore.getStore() ?? null;
+}
+
 /** Per-session default token, bound at `createServer(token)` time. */
 const serverTokens = new WeakMap<McpServer, string | null>();
 
@@ -134,7 +152,7 @@ export function getTokenWithSource(): { token: string; source: TokenSource } | n
   const req = tokenStore.getStore();
   if (req) return { token: req, source: "als" };
   if (process.env.POSTKING_API_TOKEN) return { token: process.env.POSTKING_API_TOKEN, source: "env" };
-  const stored = loadStoredToken();
+  const stored = loadStoredToken(config.apiUrl);
   if (stored) return { token: stored, source: "file" };
   return null;
 }

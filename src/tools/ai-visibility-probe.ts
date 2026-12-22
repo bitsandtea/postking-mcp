@@ -31,13 +31,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_run ────────────────────────────────────────────────
   server.tool(
     "ai_visibility_run",
-    [
-      "Start a Deep AI Dive run: asks every enabled AI answer engine (ChatGPT, Perplexity, Google AI Overview, Claude) every saved question for the brand's SAVED topics and scores brand mentions/citations vs. competitors.",
-      "COSTS REAL MONEY: each run makes paid engine/Apify calls and charges credits, so only call it when the user clearly wants a fresh run. Capped at ONE manual run per calendar month per brand, one run at a time, and requires PRO or Enterprise.",
-      "Runs the brand's existing saved config only (ai_visibility_topics_list shows what that includes: topics with selected=true); it needs the Deep AI Dive to have been set up once in the dashboard. A topic added with ai_visibility_topic_add is NOT part of the run until ai_visibility_topic_include has finished drafting its questions; the response warns if any custom topic is left out.",
-      "Returns immediately with { started: true, runsStarted }; the run takes a few minutes — poll ai_visibility_run_status, then read results with search_ai_visibility.",
-      "Refusals come back as { started: false, refusal, message } (not an error): refusal is one of tier_upgrade_required, running, no_config, monthly_limit.",
-    ].join(" "),
+    "Start a Deep AI Dive run: asks the enabled AI answer engines (ChatGPT, Perplexity, Google AI Overview, Claude) the saved questions for the brand's saved topics and scores mentions/citations vs competitors. Costs real money and charges credits: only call when the user clearly wants a fresh run. One manual run per calendar month per brand, one at a time; PRO or Enterprise. Needs one-time setup in the dashboard. Runs topics with selected=true (see ai_visibility_topics_list). A topic from ai_visibility_topic_add is excluded until ai_visibility_topic_include finishes drafting (response warns). Async: returns { started:true, runsStarted }; poll ai_visibility_run_status (a few minutes), then read with search_ai_visibility. Refusals are not errors: { started:false, refusal, message } = tier_upgrade_required, running, no_config or monthly_limit.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -76,11 +70,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_run_status ─────────────────────────────────────────
   server.tool(
     "ai_visibility_run_status",
-    [
-      "Status of the brand's Deep AI Dive run. Free read. operationStatus.status is pending | processing | completed | failed; while processing, progress = {current, total} landed (engine, market) slots plus a plain-language message.",
-      "A brand with nothing running (never ran, or finished long ago) reads as failed with an error starting 'No check' — that means idle, not broken. Any other failed error is a real failure. Poll every ~15-30s; a run usually takes a few minutes and is considered failed after 3 hours.",
-      "When completed, read the results with search_ai_visibility.",
-    ].join(" "),
+    "Status of the brand's Deep AI Dive run. Free. operationStatus.status: pending | processing | completed | failed. A failed status with error starting 'No check' means idle (nothing running), not broken; other errors are real failures. Poll every 15-30s; runs usually take a few minutes and fail after 3 hours. When completed, read results with search_ai_visibility.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -94,11 +84,7 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_topics_list ────────────────────────────────────────
   server.tool(
     "ai_visibility_topics_list",
-    [
-      "List the brand's Deep AI Dive probe topics (offerings the AI engines are asked about). Free, read-only; never derives new topics.",
-      "Returns topics[] (id, label, description, selected) — `selected` means the topic is in the saved config and WILL be asked in the next run — plus questionsPerTopic, runs and marketKeys. Custom topics have ids starting 'custom-'.",
-      "Also returns `inProgress` (a probe run or topic drafting is running right now) and `lastError` (a failed drafting/run reason, if any). Use the ids with ai_visibility_topic_include / ai_visibility_topic_remove. Topics added with ai_visibility_topic_add show selected=false until ai_visibility_topic_include has drafted their questions; after calling it, poll this tool until they flip to selected=true.",
-    ].join(" "),
+    "List the brand's Deep AI Dive topics (offerings AI engines are asked about). Free, read-only; never derives new topics. Returns topics[] (id, label, description, selected; selected = will be asked next run), questionsPerTopic, runs, marketKeys, inProgress (run or topic drafting now) and lastError. Custom ids start 'custom-'. Ids feed ai_visibility_topic_include / _remove. Added topics stay selected=false until ai_visibility_topic_include drafts their questions; after calling it, poll here until selected=true.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -111,14 +97,10 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_topic_add ──────────────────────────────────────────
   server.tool(
     "ai_visibility_topic_add",
-    [
-      "Add a custom topic (a free-text offering such as \"Pet insurance for senior dogs\") to the brand's Deep AI Dive topic menu. Requires Starter (PRO)+. Free and instant — it does not start a run or draft questions.",
-      "Limits: label 2-80 characters, description up to 200 (defaults to the label), max 10 custom topics per brand.",
-      "This only adds the topic to the menu (selected=false), so the next run will NOT ask about it yet. To put it into the next run, call ai_visibility_topic_include afterwards (add every topic first, then include them all in one call).",
-    ].join(" "),
+    `Add a custom topic (free-text offering, e.g. "Pet insurance for senior dogs") to the Deep AI Dive topic menu. Requires Starter (PRO)+. Free, instant; starts no run and drafts no questions. Max 10 custom topics per brand. Adds with selected=false, so the next run won't ask about it until you call ai_visibility_topic_include (add all topics first, then include them in one call).`,
     {
-      label: z.string().min(2).max(80).describe("Topic / offering name, 2-80 characters."),
-      description: z.string().max(200).optional().describe("One line on what counts as on-topic (max 200). Defaults to the label."),
+      label: z.string().min(2).max(80).describe("Topic/offering name."),
+      description: z.string().max(200).optional().describe("One line on what counts as on-topic. Defaults to label."),
       brandId: brandOpt,
     },
     async ({ label, description, brandId }) => {
@@ -139,14 +121,9 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_topic_include ──────────────────────────────────────
   server.tool(
     "ai_visibility_topic_include",
-    [
-      "Put topics from the menu into the NEXT Deep AI Dive run: drafts questions for ONLY the given topics and appends them to the saved config. Existing topics, their questions (including edits) and the markets are left untouched. Does NOT start a run.",
-      "COSTS PLATFORM LLM SPEND (a few Claude calls per topic) and takes a minute or more, so it returns immediately with questionsPending:true and drafts in the background. While it works, a probe run is refused as 'running'. Poll ai_visibility_topics_list until the ids show selected=true (or ai_visibility_run_status shows an error if drafting failed), then call ai_visibility_run.",
-      "Typical flow for 'add 2 topics and rerun': ai_visibility_topic_add x2, then ONE ai_visibility_topic_include with both ids (they are drafted together; a second call while the first is drafting is refused), wait, then ai_visibility_run.",
-      "Requires Starter (PRO)+ and an existing saved config. Refusals return { included: false, refusal } with refusal one of tier_upgrade_required, running, no_config (set up the Deep AI Dive once in the dashboard first) or unknown_topic.",
-    ].join(" "),
+    "Add topics to the NEXT Deep AI Dive run: drafts questions for only these topics and appends them to the saved config. Existing topics, questions (incl. edits) and markets are untouched. Does not start a run. Costs platform LLM spend. Async: returns questionsPending:true and drafts in background (a minute or more); a run is refused as 'running' meanwhile. Poll ai_visibility_topics_list until the ids show selected=true (ai_visibility_run_status shows an error if drafting failed), then call ai_visibility_run. To add several topics: ai_visibility_topic_add each, then ONE include with all ids (a second call while drafting is refused). Requires Starter (PRO)+ and a saved config. Refusals: { included:false, refusal } = tier_upgrade_required, running, no_config (set up Deep AI Dive once in dashboard) or unknown_topic.",
     {
-      topicIds: z.array(z.string().min(1)).min(1).max(10).describe("Topic ids from ai_visibility_topics_list or ai_visibility_topic_add's addedTopicId. Max 10 per call."),
+      topicIds: z.array(z.string().min(1)).min(1).max(10).describe("From ai_visibility_topics_list, or addedTopicId from ai_visibility_topic_add."),
       brandId: brandOpt,
     },
     async ({ topicIds, brandId }) => {
@@ -182,13 +159,9 @@ export function registerAiVisibilityProbeTools(server: McpServer) {
   // ── ai_visibility_topic_remove ───────────────────────────────────────
   server.tool(
     "ai_visibility_topic_remove",
-    [
-      "Remove a topic from FUTURE Deep AI Dive runs. Past run results, answers and citations are NOT deleted — history and trends stay intact. Free and instant, no run is started.",
-      "Drops the topic from the saved selection; a custom topic ('custom-…') is also deleted from the menu, while a derived topic stays listed (selected=false) and can be re-selected later in the dashboard.",
-      "Refused with { removed: false, message } when a run is in progress, when it is the only topic left in the selection (a run needs at least one), or when topicId is unknown. Get ids from ai_visibility_topics_list.",
-    ].join(" "),
+    "Remove a topic from FUTURE Deep AI Dive runs. Past results, answers and citations are kept. Free, instant, starts no run. A custom topic ('custom-…') is also deleted from the menu; a derived one stays listed (selected=false) and can be re-selected in the dashboard. Returns { removed: false, message } if a run is in progress, it's the only selected topic, or topicId is unknown.",
     {
-      topicId: z.string().min(1).describe("Topic id from ai_visibility_topics_list (e.g. 'custom-pet-insurance' or a derived id)."),
+      topicId: z.string().min(1).describe("From ai_visibility_topics_list, e.g. 'custom-pet-insurance'."),
       brandId: brandOpt,
     },
     async ({ topicId, brandId }) => {

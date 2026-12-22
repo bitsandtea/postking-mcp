@@ -3,7 +3,6 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
-import { etaFor } from "../etas.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
 /**
@@ -44,15 +43,11 @@ export function registerKnowledgeTools(server: McpServer) {
   // ── knowledge_list ───────────────────────────────────────────────────────────
   server.tool(
     "knowledge_list",
-    [
-      "List the brand's knowledge-base items.",
-      "short {id,name,contentType}; medium adds tags+summary+timestamps; full = raw.",
-      "Filter by tag, active status, or global scope.",
-    ].join(" "),
+    "List the brand's knowledge-base items.",
     {
-      tag: z.string().optional().describe("Filter by tag (exact match)."),
-      activeOnly: z.boolean().optional().describe("When true, only return active (non-soft-deleted) items. Defaults to true on the backend."),
-      global: z.boolean().optional().describe("When true, only return account-wide (isGlobal) items."),
+      tag: z.string().optional().describe("Exact match."),
+      activeOnly: z.boolean().optional().describe("Only non-deleted items. Default true."),
+      global: z.boolean().optional().describe("Only account-wide items."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -91,28 +86,19 @@ export function registerKnowledgeTools(server: McpServer) {
   // ── knowledge_create ─────────────────────────────────────────────────────────
   server.tool(
     "knowledge_create",
-    (() => {
-      const eta = etaFor("brand_knowledge_create");
-      return [
-        "Async. Create a new knowledge-base item for the brand.",
-        "Returns { operationId, status } — poll get_job until state=completed.",
-        "If description or tags are omitted, PostKing auto-generates them from the content.",
-        "For contentType='json', content must be valid JSON — this tool validates client-side before calling the API.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Create a knowledge-base item for the brand. Async (~15-30s): returns {operationId, status}; poll get_job until completed.",
     {
-      name: z.string().min(1).describe("Human-readable name for the knowledge item (e.g. 'Brand Voice Guidelines')."),
-      description: z.string().optional().describe("Optional short description. If omitted, PostKing auto-generates one from the content."),
-      contentType: z.enum(["text", "json"]).describe("Content format: 'text' for prose/markdown, 'json' for structured data."),
-      content: z.string().min(1).describe("The full content body. Must be valid JSON string when contentType='json'."),
-      tags: z.array(z.string()).optional().describe("Optional tags for filtering (e.g. ['brand', 'voice']). Auto-generated if omitted."),
-      isGlobal: z.boolean().optional().describe("Mark as account-wide knowledge (shared across all the user's brands)"),
+      name: z.string().min(1).describe("e.g. 'Brand Voice Guidelines'."),
+      description: z.string().optional().describe("Short description. Auto-generated if omitted."),
+      contentType: z.enum(["text", "json"]).describe("text = prose/markdown."),
+      content: z.string().min(1).describe("Full body. Must be a valid JSON string when contentType=json."),
+      tags: z.array(z.string()).optional().describe("e.g. ['brand','voice']. Auto-generated if omitted."),
+      isGlobal: z.boolean().optional().describe("Share across all the user's brands."),
       humanize: z
         .boolean()
         .optional()
         .describe(
-          "Run the anti-slop humanization pass (dash normalization, banned-phrase replacement, and the de-slop critic) over the supplied content before saving. No credit cost, but the critic step is a synchronous LLM call that adds a few seconds of latency to this already-async operation."
+          "Run the anti-slop pass on content before saving. No credit cost, adds a few seconds."
         ),
       brandId: brandOpt,
     },
@@ -150,13 +136,9 @@ export function registerKnowledgeTools(server: McpServer) {
   // ── knowledge_get ────────────────────────────────────────────────────────────
   server.tool(
     "knowledge_get",
-    [
-      "Fetch a single knowledge-base item by ID.",
-      "short {id,name,contentType}; medium adds tags+summary+timestamps; full = raw (includes full content).",
-      "Use detail='full' to retrieve the complete content body.",
-    ].join(" "),
+    "Fetch one knowledge-base item. Only detail=full includes the content body; medium adds tags, summary and timestamps.",
     {
-      itemId: z.string().describe("KnowledgeBase item ID to retrieve."),
+      itemId: z.string().describe("Knowledge-base item ID."),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -178,23 +160,14 @@ export function registerKnowledgeTools(server: McpServer) {
   // ── knowledge_update ─────────────────────────────────────────────────────────
   server.tool(
     "knowledge_update",
-    (() => {
-      const eta = etaFor("brand_knowledge_update");
-      return [
-        "Update a knowledge-base item.",
-        "Minor edits (name, tags, description) return the updated item synchronously.",
-        "When content changes significantly, PostKing queues an AI description regeneration and returns { operationId, status } — poll get_job until state=completed.",
-        "For contentType='json', content must be valid JSON — this tool validates client-side before calling the API.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Update a knowledge-base item. Minor edits (name, tags, description) return the item. Significant content changes queue description regeneration and return operationId: poll get_job until completed (~15-30s).",
     {
-      itemId: z.string().describe("KnowledgeBase item ID to update."),
-      name: z.string().min(1).optional().describe("Updated name."),
-      description: z.string().nullable().optional().describe("Updated description. Pass null to clear it."),
-      contentType: z.enum(["text", "json"]).optional().describe("Updated content format. Must still match the content body."),
-      content: z.string().min(1).optional().describe("Updated content body. Must be valid JSON when contentType (new or existing) is 'json'."),
-      tags: z.array(z.string()).optional().describe("Replacement tag list. Pass [] to clear all tags."),
+      itemId: z.string(),
+      name: z.string().min(1).optional(),
+      description: z.string().nullable().optional().describe("null clears."),
+      contentType: z.enum(["text", "json"]).optional().describe("Must match the content body."),
+      content: z.string().min(1).optional().describe("Must be valid JSON if contentType (new or existing) is json."),
+      tags: z.array(z.string()).optional().describe("Replaces all tags; [] clears."),
       brandId: brandOpt,
     },
     async ({ itemId, name, description, contentType, content, tags, brandId }) => {
@@ -233,13 +206,9 @@ export function registerKnowledgeTools(server: McpServer) {
   // ── knowledge_delete ─────────────────────────────────────────────────────────
   server.tool(
     "knowledge_delete",
-    [
-      "Soft-delete a knowledge-base item.",
-      "The item is deactivated (isActive=false) and no longer appears in knowledge_list.",
-      "This action is not reversible via the API.",
-    ].join(" "),
+    "Soft-delete a knowledge-base item; it leaves knowledge_list. Can't be undone via the API.",
     {
-      itemId: z.string().describe("KnowledgeBase item ID to soft-delete."),
+      itemId: z.string().describe("Knowledge-base item ID."),
       brandId: brandOpt,
     },
     async ({ itemId, brandId }) => {

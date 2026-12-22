@@ -37,22 +37,17 @@ function qs(params: Record<string, string | number | boolean | undefined>): RawA
 export function registerExportTools(server: McpServer) {
   server.tool(
     "list_content_changes",
-    [
-      "Sync step 1. Lists published blog articles, side pages, landing pages and blog category hubs (type category, with url/path) that changed since a timestamp, oldest first.",
-      "Loop: call with since=<serverTime from your last sync> (omit on first sync), export_* each returned item, then store the response's serverTime. Follow nextCursor while hasMore.",
-      'Rows with status "unpublished" changed and are no longer public: remove them from your site. since is inclusive; re-delivery is harmless, dedupe by id + updatedAt/contentHash.',
-      "Deleted items (including categories) arrive as { type, id, status: \"deleted\", previousUrls } tombstones on since-syncs. Also occasionally call with includeIds=true and delete anything on your site whose id is missing from publishedIds.",
-    ].join(" "),
+    "Sync step 1: list published blog articles, side pages, landing pages and blog category hubs (type category) changed since a timestamp, oldest first. Call with since = last sync's serverTime, export_* each item, follow nextCursor while hasMore, then store the response's serverTime. Remove from your site rows with status unpublished, and deletion tombstones {type, id, status: deleted, previousUrls} (on since-syncs). since is inclusive; dedupe by id + updatedAt/contentHash. Occasionally call with includeIds=true and delete anything whose id isn't in publishedIds.",
     {
-      since: z.string().optional().describe("ISO-8601; previous response's serverTime. Omit for a full initial sync."),
+      since: z.string().optional().describe("ISO-8601, previous serverTime. Omit for a full initial sync."),
       types: z
         .array(z.enum(["blog_article", "side_page", "landing_page", "category"]))
         .optional()
-        .describe("Restrict to these types (default all four)."),
-      status: z.enum(["published", "all"]).default("published").describe('"all" also lists never-published drafts.'),
+        .describe("Default all four."),
+      status: z.enum(["published", "all"]).default("published").describe("all also lists never-published drafts."),
       cursor: z.string().optional().describe("nextCursor from the previous page."),
       limit: z.number().int().min(1).max(500).default(100),
-      includeIds: z.boolean().default(false).describe("Also return the complete set of currently published ids per type, for deletion reconciliation."),
+      includeIds: z.boolean().default(false).describe("Also return all currently published ids per type."),
       brandId: brandIdParam,
     },
     async ({ since, types, status, cursor, limit, includeIds, brandId }) => {
@@ -73,13 +68,13 @@ export function registerExportTools(server: McpServer) {
 
   server.tool(
     "export_blog_article",
-    "Sync step 2. Render-ready PUBLISHED blog article: HTML body with absolute image/link URLs, schemaGraph (JSON-LD), siteMetadata, canonical, author, breadcrumb, related posts, plus meta (contentHash, updatedAt, publishedAt, path). Full payload, never truncated. Identify by id or slug (add publicationId if the slug exists in several publications).",
+    "Sync step 2: full render-ready published blog article (HTML with absolute URLs, JSON-LD, metadata, meta.contentHash). Never truncated. Identify by id or slug; add publicationId if the slug exists in several publications.",
     {
-      id: z.string().optional().describe("Article id (from list_content_changes)."),
-      slug: z.string().optional().describe("Article slug."),
+      id: z.string().optional().describe("From list_content_changes."),
+      slug: z.string().optional(),
       publicationId: z.string().optional(),
-      version: versionParam,
-      ifContentHash: ifContentHashParam,
+      version: versionParam.describe(`"published" is live. "draft" is the editor's version, for previews only.`),
+      ifContentHash: ifContentHashParam.describe("meta.contentHash from your last export; if unchanged, returns { unchanged: true } instead of the body."),
       brandId: brandIdParam,
     },
     async ({ id: articleId, slug, publicationId, version, ifContentHash, brandId }) => {
@@ -93,12 +88,12 @@ export function registerExportTools(server: McpServer) {
 
   server.tool(
     "export_side_page",
-    "Sync step 2. Render-ready PUBLISHED side page: typed content, resolved assets[] with absolute fileUrl, slotMap, navigation, siteMetadata, canonicalUrl, breadcrumb, schemaGraph (JSON-LD @graph: Organization, WebSite, WebPage, BreadcrumbList, FAQPage, comparison ItemList), plus meta (contentHash, updatedAt, publishedAt, publishedVersionId, path, assetMode). meta.assetMode 'client' (page distribution 'external') means asset keys (assets, slotMap, logo/OG images, slot refs) are deliberately omitted — the site supplies its own. Full payload, never truncated. Nested keys: features/a or features~a.",
+    "Sync step 2. Render-ready side page (published by default): content, assets with absolute fileUrl, slotMap, navigation, siteMetadata, canonicalUrl, breadcrumb, JSON-LD schemaGraph, meta (contentHash, publishedAt, path, assetMode). meta.assetMode 'client' (distribution 'external'): asset keys are omitted on purpose; the site supplies its own. Never truncated.",
     {
-      landingPageSlug: z.string().describe("Parent landing page slug (rows from list_content_changes carry it as parentSlug)."),
-      sideKey: z.string().describe("Side page key/slug (row.slug)."),
-      version: versionParam,
-      ifContentHash: ifContentHashParam,
+      landingPageSlug: z.string().describe("Parent landing page slug (parentSlug in list_content_changes)"),
+      sideKey: z.string().describe("Side page slug. Nested: features/a or features~a"),
+      version: versionParam.describe("draft is for previews only."),
+      ifContentHash: ifContentHashParam.describe("meta.contentHash from last export; if unchanged returns {unchanged:true}"),
       brandId: brandIdParam,
     },
     async ({ landingPageSlug, sideKey, version, ifContentHash, brandId }) => {
@@ -117,11 +112,11 @@ export function registerExportTools(server: McpServer) {
 
   server.tool(
     "export_landing_page",
-    "Sync step 2. Render-ready PUBLISHED landing page: content, config, navigation, siteMetadata, assets[] with absolute fileUrl, slotMap, sectionOrder, sitemap, rawHtml for raw-HTML pages, language alternates, plus meta (contentHash, updatedAt, publishedAt, publishedVersionId, path). Full payload, never truncated.",
+    "Sync step 2. Full render-ready landing page, never truncated: content, config, navigation, siteMetadata, assets[] with absolute fileUrl, slotMap, sectionOrder, sitemap, rawHtml (raw-HTML pages), language alternates, meta (contentHash, updatedAt, publishedAt, publishedVersionId, path).",
     {
       slug: z.string().describe("Landing page slug."),
-      version: versionParam,
-      ifContentHash: ifContentHashParam,
+      version: versionParam.describe("published = live. draft = editor's current version, previews only."),
+      ifContentHash: ifContentHashParam.describe("meta.contentHash from your last export; if unchanged returns { unchanged: true } without the body."),
       brandId: brandIdParam,
     },
     async ({ slug, version, ifContentHash, brandId }) => {
@@ -135,9 +130,9 @@ export function registerExportTools(server: McpServer) {
 
   server.tool(
     "export_site_index",
-    "Map of everything currently published: landing pages (each with its side pages and stored sitemap), blog publications with article counts, and published blog article rows (same row shape as list_content_changes). Use for the first sync or to enumerate pages; published only.",
+    "Map of published content only: landing pages (with side pages and sitemap), blog publications with article counts, and published articles. Use for first sync or to enumerate pages.",
     {
-      landingPageSlug: z.string().optional().describe("Restrict the landing-page section to one slug."),
+      landingPageSlug: z.string().optional().describe("Limit landing pages to this slug."),
       brandId: brandIdParam,
     },
     async ({ landingPageSlug, brandId }) => {

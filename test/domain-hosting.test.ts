@@ -33,7 +33,7 @@ describe("switch_domain_hosting_mode", () => {
   it("tells the model to dry-run first and that nothing is disconnected", () => {
     const d = tools().get("switch_domain_hosting_mode")!.description;
     expect(d).toMatch(/dryRun: true/);
-    expect(d).toMatch(/NEVER disconnects/);
+    expect(d).toMatch(/nothing is disconnected/);
   });
 
   it("POSTs hostingMode + dryRun to the domain's hosting-mode route and returns the body", async () => {

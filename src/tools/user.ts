@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { api } from "../client.js";
+import { apiFetch } from "../apiFetch.js";
 import { config, getTokenWithSource, getTransport, toPublicTokenSource } from "../config.js";
 import { detailParam, project, type Projector } from "../detail.js";
 import { apiPath } from "../apiPath.js";
@@ -35,16 +36,13 @@ export function registerUserTools(server: McpServer) {
 
   server.tool(
     "health",
-    [
-      "Check PostKing API health and local auth state. No authentication required —",
-      "safe to call first thing in a session to see whether you're logged in and what to do next.",
-    ].join(" "),
+    "Check API health and local login state, with the next step. No auth needed; safe to call first.",
     {},
     async () => {
       const url = `${config.apiUrl}/api/agent/v1/health`;
       let serverHealth: unknown;
       try {
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         serverHealth = await res.json();
       } catch (err) {
         serverHealth = { reachable: false, error: err instanceof Error ? err.message : String(err) };

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { api, ApiError } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, truncate, type Projector } from "../detail.js";
-import { etaFor } from "../etas.js";
 import { apiPath } from "../apiPath.js";
 
 /**
@@ -109,13 +108,7 @@ export function registerAudienceTools(server: McpServer) {
   // ── get_audience ─────────────────────────────────────────────────────────────
   server.tool(
     "get_audience",
-    [
-      "Fetch the brand's audience intelligence / ICP (ideal customer profile).",
-      "short = compact summary (name + primaryRoles + top painPoints + persona.role);",
-      "medium adds positioning + fuller demographics; full = the raw payload (audienceData + positioning + persona + contentModulation).",
-      "`persona` is the ghostwriter persona ({ role, styleNotes, ... }) and may be null.",
-      "If the brand has no audience data yet, run website/audience analysis (onboarding) first.",
-    ].join(" "),
+    "Get the brand's audience / ICP. short: name, primary roles, top pain points, persona role. medium adds positioning and demographics. full: raw payload. persona is the ghostwriter persona and may be null. If there's no audience data, run onboarding website/audience analysis first.",
     {
       detail: detailParam("full"),
       brandId: brandOpt,
@@ -150,13 +143,9 @@ export function registerAudienceTools(server: McpServer) {
   // ── preview_audience_edit ──────────────────────────────────────────────────────
   server.tool(
     "preview_audience_edit",
-    [
-      "Read-only helper. Call this BEFORE edit_audience to discover which `sections`/`subsections` values are valid for this brand.",
-      "Pass the natural-language change you intend to make; returns the available sections/subsections (computed from the brand's current audience data) plus a preview.",
-      "Use the returned section keys (e.g. 'demographics', 'painPoints', 'positioning') as the required `sections` array for edit_audience.",
-    ].join(" "),
+    "Read-only. Call BEFORE edit_audience: pass the intended change and get this brand's valid sections/subsections plus a preview. Use the returned section keys (e.g. 'demographics', 'painPoints', 'positioning') as edit_audience's required sections array.",
     {
-      prompt: z.string().min(1).describe("Natural-language description of the change you want to make to the audience/ICP."),
+      prompt: z.string().min(1).describe("The audience/ICP change you want, in plain language."),
       brandId: brandOpt,
     },
     async ({ prompt, brandId }) => {
@@ -169,29 +158,19 @@ export function registerAudienceTools(server: McpServer) {
   // ── edit_audience ──────────────────────────────────────────────────────────────
   server.tool(
     "edit_audience",
-    (() => {
-      const eta = etaFor("brand_audience_review_edit");
-      return [
-        "Async LLM ai-edit of the brand's audience/ICP. Describe the change in `prompt` (natural language).",
-        "`sections` is REQUIRED — the audience section(s) to edit (e.g. 'demographics', 'painPoints', 'positioning').",
-        "If unsure which sections are valid for this brand, call preview_audience_edit first and use the section keys it returns.",
-        "Returns { operationId, status } — poll get_job(operationId) until state is 'completed' (or 'failed'/'cancelled' on error).",
-        "Only one audience edit can run at a time; a second call returns an 'already_running' notice.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "AI-edit the brand's audience/ICP from a natural-language prompt. Async: returns { operationId, status }; poll get_job until completed, failed or cancelled (~30-90 s). One audience edit at a time; a second call returns 'already_running'. If unsure of valid section keys, call preview_audience_edit first.",
     {
-      prompt: z.string().min(1).describe("Natural-language instruction describing the change to make to the audience/ICP."),
+      prompt: z.string().min(1).describe("The change to make."),
       sections: z
         .array(z.string())
         .min(1)
         .describe(
-          "REQUIRED. Audience section keys to edit (e.g. ['demographics'], ['painPoints'], ['positioning']). Call preview_audience_edit to discover valid values for this brand."
+          "Section keys to edit, e.g. ['demographics'], ['painPoints'], ['positioning']. Valid keys per brand from preview_audience_edit."
         ),
       subsections: z
         .record(z.array(z.string()))
         .optional()
-        .describe("Optional map of section → subsection keys to scope the edit more narrowly (e.g. { demographics: ['ageRange'] })."),
+        .describe("Narrow the scope: section -> subsection keys, e.g. { demographics: ['ageRange'] }."),
       brandId: brandOpt,
     },
     async ({ prompt, sections, subsections, brandId }) => {

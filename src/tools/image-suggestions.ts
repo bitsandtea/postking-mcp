@@ -33,23 +33,17 @@ export function registerImageSuggestionTools(server: McpServer) {
   // ── Search web images (Google Images) ─────────────────────────────────────
   server.tool(
     "search_web_images",
-    [
-      "Search Google Images across the whole web for a query — broader than search_stock_images, which only searches licensed stock photo/video libraries.",
-      "Returns image URLs, the source site, and a link back to the source page.",
-      "openLicensedOnly is a best-effort source filter, not a legal license guarantee — agents and users should still verify usage rights before publishing any result.",
-      "Use import_asset_from_url to add a chosen result to the library.",
-      "Supports detail param: short=url+source, medium=adds sourceUrl+alt+dimensions, full=raw.",
-    ].join(" "),
+    "Google Images search across the whole web; search_stock_images covers only licensed stock. Returns image URLs, source site and page link. Verify usage rights before publishing. Add a chosen result with import_asset_from_url. detail: short = url+source, medium adds sourceUrl, alt, dimensions, full = raw.",
     {
       brandId: brandOpt,
-      query: z.string().describe("Search query, e.g. 'startup team meeting'"),
-      maxResults: z.number().int().min(1).max(100).optional().describe("Maximum number of results to return (1–100)"),
-      gl: z.string().optional().describe("Google country code to bias results, e.g. 'us'"),
-      hl: z.string().optional().describe("Google language code, e.g. 'en'"),
+      query: z.string().describe("e.g. 'startup team meeting'"),
+      maxResults: z.number().int().min(1).max(100).optional(),
+      gl: z.string().optional().describe("Country bias, e.g. 'us'."),
+      hl: z.string().optional().describe("Language code, e.g. 'en'."),
       openLicensedOnly: z
         .boolean()
         .optional()
-        .describe("Best-effort filter to sources that tend to be openly licensed. Not a legal guarantee — still verify usage rights before publishing."),
+        .describe("Best-effort filter to openly licensed sources. Not a legal guarantee."),
       detail: detailParam("short"),
     },
     async ({ brandId, query, maxResults, gl, hl, openLicensedOnly, detail }) => {

@@ -16,14 +16,10 @@ export function registerPerplexitySearchTools(server: McpServer) {
   // ── Live web search (Perplexity) ───────────────────────────────────────────
   server.tool(
     "web_search",
-    [
-      "Perform a live, real-time web search and get back a raw answer with sources — for questions like 'find me the top 10 places to share/index my MCP', 'what's the latest on X', or 'where can I find Y'.",
-      "Distinct from search_web_images, which only returns images — this tool returns a synthesized text answer plus the sources it drew from (each with title, url, and optional description), and optionally related follow-up prompts.",
-      "Results are returned as-is (unsummarized) — pass the answer and sources straight through to the user.",
-    ].join(" "),
+    "Live web search. Returns a synthesized answer with sources (title, url), for current or 'where can I find' questions. Pass the answer and sources straight to the user. For images only, use search_web_images.",
     {
       brandId: brandOpt,
-      prompt: z.string().describe("The search query or question to answer via live web search, e.g. 'top 10 places to share/index my MCP'"),
+      prompt: z.string().describe("Query or question"),
     },
     async ({ brandId, prompt }) => {
       const id = requireBrandId(brandId);

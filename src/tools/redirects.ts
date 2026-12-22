@@ -15,16 +15,11 @@ function project(r: Record<string, unknown>): Record<string, unknown> {
 export function registerRedirectTools(server: McpServer) {
   server.tool(
     "redirect_create",
-    [
-      "Create (or replace) a redirect for a brand: send traffic from an old path/URL to a new one, or mark it permanently gone (410).",
-      "`source` is a path like \"/old\" (applies on any of the brand's hosts) or a full URL (host-specific). `target` is a full http(s) URL or a /path; required unless status is 410.",
-      "status: 301 permanent (default), 302 temporary, 410 gone (no target). Live content always wins over a redirect on the same URL. Chains are flattened (A->B, B->C becomes A->C); self-loops are rejected; re-creating the same source replaces the row.",
-      "Unpublishing/deleting pages and changing slugs already creates redirects automatically (see their redirectTo param) — use this for manual cases like migrated URLs. New redirects take effect within about 60 seconds.",
-    ].join(" "),
+    "Create or replace a redirect (same source replaces), or mark a URL gone (410). Live content wins over a redirect on the same URL. Chains are flattened; self-loops rejected. Unpublishing, deleting and slug changes already create redirects (see their redirectTo); use this for manual cases like migrated URLs. Takes effect within about 60s.",
     {
-      source: z.string().min(1).describe("Old path (\"/old-page\") or full URL (\"https://example.com/old-page\")."),
-      target: z.string().optional().describe("Destination: full http(s) URL or /path. Required unless status is 410."),
-      status: z.union([z.literal(301), z.literal(302), z.literal(410)]).optional().describe("301 (default), 302, or 410."),
+      source: z.string().min(1).describe(`Path "/old" (all brand hosts) or full URL (that host only).`),
+      target: z.string().optional().describe("Full http(s) URL or /path. Required unless status 410."),
+      status: z.union([z.literal(301), z.literal(302), z.literal(410)]).optional().describe("301 permanent (default), 302 temporary, 410 gone."),
       brandId: brandOpt,
     },
     async ({ source, target, status, brandId }) => {
@@ -51,12 +46,12 @@ export function registerRedirectTools(server: McpServer) {
 
   server.tool(
     "redirect_list",
-    "List a brand's redirects (manual and auto-created from unpublish/delete/slug change), newest first, with hit counts. Filter by contentType (article | side_page | landing_page) and contentId to see the redirects tied to one page. Pass the returned nextCursor as cursor for the next page.",
+    "List a brand's redirects (manual, and auto-created on unpublish, delete or slug change), newest first, with hit counts. Filter by contentType and contentId for one page.",
     {
-      limit: z.number().int().min(1).max(200).optional().describe("Page size."),
-      cursor: z.string().optional().describe("nextCursor from the previous page."),
-      contentType: z.enum(["article", "side_page", "landing_page"]).optional().describe("Only redirects created for this content type."),
-      contentId: z.string().optional().describe("Only redirects created for this content id."),
+      limit: z.number().int().min(1).max(200).optional(),
+      cursor: z.string().optional().describe("nextCursor from the previous page"),
+      contentType: z.enum(["article", "side_page", "landing_page"]).optional(),
+      contentId: z.string().optional(),
       brandId: brandOpt,
     },
     async ({ limit, cursor, contentType, contentId, brandId }) => {

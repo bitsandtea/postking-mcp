@@ -15,10 +15,12 @@ import { annotationsFor } from "../src/toolAnnotations.js";
 type Handler = (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>;
 const tools = new Map<string, Handler>();
 const descriptions = new Map<string, string>();
+const shapes = new Map<string, Record<string, { description?: string }>>();
 registerReplyDraftTools({
-  tool: (n: string, d: string, _s: unknown, h: Handler) => {
+  tool: (n: string, d: string, s: Record<string, { description?: string }>, h: Handler) => {
     tools.set(n, h);
     descriptions.set(n, d);
+    shapes.set(n, s);
   },
 } as unknown as McpServer);
 const run = async (name: string, args: Record<string, unknown> = {}) =>
@@ -34,7 +36,10 @@ describe("reply draft tools", () => {
   });
 
   it("create: description carries the contract sentence", () => {
-    expect(descriptions.get("reply_draft_create")).toContain("Queues a draft. The PostKing extension fills it in the user's browser. The user posts it.");
+    const d = descriptions.get("reply_draft_create");
+    expect(d).toContain("Queue a draft");
+    expect(d).toContain("The PostKing Chrome extension");
+    expect(d).toContain("Nothing is submitted automatically: the user reviews and posts it.");
   });
 
   it("create: POSTs platform/threadUrl/body to the brand route", async () => {
@@ -59,7 +64,7 @@ describe("reply draft tools", () => {
   });
 
   it("create: description documents humanize", () => {
-    expect(descriptions.get("reply_draft_create")).toContain("anti-slop + humanizer pass");
+    expect(shapes.get("reply_draft_create")!.humanize.description).toContain("anti-slop/humanizer pass before storing");
   });
 
   it("create: 429 surfaces the server message", async () => {
@@ -81,7 +86,7 @@ describe("reply draft tools", () => {
     expect(out.drafts[0].quora).toEqual(quora);
     expect(out.drafts[1].quora).toBeNull();
     const d = descriptions.get("reply_drafts_list") ?? "";
-    expect(d).toContain("`quora` field");
+    expect(d).toContain("Quora drafts found live also have quora {");
     expect(d).toContain("views, upvotes, shares, comments");
     expect(d).toContain("about twice a day");
   });

@@ -15,12 +15,7 @@ export function registerBillingTools(server: McpServer) {
   // ── billing_list_packs ───────────────────────────────────────────────────────
   server.tool(
     "billing_list_packs",
-    [
-      "List available credit packs for one-off top-ups.",
-      "Returns all packs with their SKU, price in USD, and credit amount.",
-      "Call this tool first to show the user their options, then ask which pack they want.",
-      "Only after the user explicitly chooses a pack, call billing_topup with that packSku.",
-    ].join(" "),
+    "List one-off credit top-up packs (SKU, USD price, credits). Show them to the user and call billing_topup with a packSku only after the user explicitly picks one.",
     {},
     async () => {
       const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/packs`);
@@ -31,17 +26,10 @@ export function registerBillingTools(server: McpServer) {
   // ── billing_topup ────────────────────────────────────────────────────────────
   server.tool(
     "billing_topup",
-    [
-      "Start a one-off credit top-up. This never charges a card: it returns a Stripe Checkout link that the USER opens and pays in their own browser.",
-      "Only call this after the user has explicitly chosen a specific pack. To show the options first, call billing_list_packs and present the results; do not pick a pack on the user's behalf.",
-      "Returns { status: 'checkout_required', checkoutUrl, sessionId, amountUsd, credits, packSku }. Give the checkoutUrl to the user to complete payment; credits are added only after they pay.",
-      "After the user says they have paid, call billing_wallet to confirm the new balance.",
-      "Valid skus: agent_4 ($4 / 160 credits), agent_5 ($5 / 220 credits), agent_25 ($25 / 1200 credits), agent_50 ($50 / 2600 credits).",
-    ].join(" "),
+    "Start a one-off credit top-up. Never charges a card: returns checkoutUrl for the user to open and pay; credits are added only after payment (confirm with billing_wallet). Only call after the user has chosen a pack: show options via billing_list_packs, never pick for them. Packs: agent_4 $4/160 credits, agent_5 $5/220, agent_25 $25/1200, agent_50 $50/2600.",
     {
       packSku: z
-        .enum(["agent_4", "agent_5", "agent_25", "agent_50"])
-        .describe("Credit pack SKU to purchase. One of: agent_4, agent_5, agent_25, agent_50."),
+        .enum(["agent_4", "agent_5", "agent_25", "agent_50"]),
     },
     async ({ packSku }) => {
       const data = await api.post<unknown>(apiPath`/api/agent/v1/billing/topup`, { packSku });
@@ -52,11 +40,7 @@ export function registerBillingTools(server: McpServer) {
   // ── billing_wallet ───────────────────────────────────────────────────────────
   server.tool(
     "billing_wallet",
-    [
-      "Fetch the user's credit balance and recent usage entries.",
-      "Returns { credits, recent } where recent is the last ~10 usage rows.",
-      "After a billing_topup or billing_subscribe checkout link has been paid by the user, check this to confirm the credits landed (credits rise once Stripe confirms payment; allow a few seconds).",
-    ].join(" "),
+    "Credit balance and last ~10 usage rows: { credits, recent }. Use to confirm credits landed after a billing_topup or billing_subscribe checkout is paid (allow a few seconds).",
     {},
     async () => {
       const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/wallet`);
@@ -67,11 +51,7 @@ export function registerBillingTools(server: McpServer) {
   // ── billing_list_tiers ───────────────────────────────────────────────────────
   server.tool(
     "billing_list_tiers",
-    [
-      "List the subscription tiers this account can buy. Tier ids are GROWTH, PRO, ENTERPRISE; PostKing sells PRO as \"Starter\" and ENTERPRISE as \"Growth\", and GROWTH is legacy (existing subscribers only). White-label partner accounts may sell the ids under their own names, so trust this list over assumptions.",
-      "Returns each tier's name, price in USD, monthly credits, and billing interval options.",
-      "Use billing_subscribe to create a subscription Checkout session for a chosen tier.",
-    ].join(" "),
+    `List buyable subscription tiers: name, USD price, monthly credits, billing intervals. Tier ids: PRO is sold as "Starter", ENTERPRISE as "Growth"; the id GROWTH is legacy (existing subscribers only). White-label accounts may use other names, so trust this list. Subscribe with billing_subscribe.`,
     {},
     async () => {
       const data = await api.get<unknown>(apiPath`/api/agent/v1/billing/tiers`);
@@ -82,20 +62,14 @@ export function registerBillingTools(server: McpServer) {
   // ── billing_subscribe ────────────────────────────────────────────────────────
   server.tool(
     "billing_subscribe",
-    [
-      "Create a Stripe Checkout session for a PostKing subscription. This never charges a card: the user opens the returned link and pays in their own browser.",
-      "Returns { checkoutUrl, sessionId, tier, interval, amountUsd }.",
-      "Subscription credits refill User.credits each billing period.",
-      "After the user completes checkout, billing_wallet shows the refilled credits.",
-    ].join(" "),
+    "Create a Stripe Checkout link for a PostKing subscription. Never charges a card: the user opens checkoutUrl and pays. Credits refill each billing period; check with billing_wallet after payment.",
     {
       tier: z
         .enum(["GROWTH", "PRO", "ENTERPRISE"])
-        .describe("Subscription tier id: GROWTH, PRO or ENTERPRISE. PRO is sold as Starter and ENTERPRISE as Growth; GROWTH is legacy. Call billing_list_tiers to see which tiers this account can actually buy."),
+        .describe("PRO is sold as Starter, ENTERPRISE as Growth; GROWTH is legacy. Check billing_list_tiers for what this account can buy."),
       interval: z
         .enum(["month", "year"])
-        .default("month")
-        .describe('Billing interval: "month" (default) or "year".'),
+        .default("month"),
     },
     async ({ tier, interval }) => {
       const data = await api.post<unknown>(apiPath`/api/agent/v1/billing/subscribe`, { tier, interval });

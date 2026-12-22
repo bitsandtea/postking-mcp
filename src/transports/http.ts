@@ -6,6 +6,8 @@
  *  - GET /.well-known/oauth-protected-resource/mcp → same document (alias)
  *  - POST /mcp with no / invalid bearer           → 401 + WWW-Authenticate
  *  - POST /mcp with valid bearer                  → introspect, then handle
+ *  - /mcp/lite behaves like /mcp but lists fewer tools (see ../lite.ts); its
+ *    metadata document is also served under /.well-known/oauth-protected-resource/mcp/lite
  *
  * Every request binds the validated bearer and the MCP session ID into
  * AsyncLocalStorage so tools can read them without touching process.env.
@@ -25,11 +27,19 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer } from "../server.js";
-import { runWithToken, runWithSession, runWithUserId, oauthConfig } from "../config.js";
-import { introspectToken } from "../oauth/introspect.js";
+import {
+  runWithToken,
+  runWithSession,
+  runWithUserId,
+  runWithClient,
+  oauthConfig,
+  type ClientContext,
+} from "../config.js";
+import { introspectToken, clientKeyOf, allowedBrandIdsOf } from "../oauth/introspect.js";
 import { deleteSessionState } from "../state.js";
-import { BodyError, assertContentLength, readJsonBody, sendBodyError } from "./body.js";
-import { SessionTable, type TrackedSession } from "./sessionTable.js";
+import { BodyError, assertContentLength, maxBodyBytes, readJsonBody, sendBodyError } from "./body.js";
+import { BodyBudget, budgetForBodyLimit, type BodyBudgetLimits } from "./bodyBudget.js";
+import { SessionTable, sessionLimitsFromEnv, type TrackedSession } from "./sessionTable.js";
 
 const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "../../package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { version: string };
@@ -61,6 +71,8 @@ async function buildServerCard(): Promise<string> {
 interface SessionEntry extends TrackedSession {
   transport: StreamableHTTPServerTransport;
   server: McpServer;
+  /** Opened on /mcp/lite; its session id is not valid on /mcp, and the reverse. */
+  lite: boolean;
   token: string;
   sessionId: string;
   /** Introspected user the session was opened by; other users may not reuse it. */
@@ -72,7 +84,16 @@ export function sessionBelongsToUser(entry: { userId: string | null }, userId: s
   return entry.userId !== null && entry.userId === userId;
 }
 
-const sessions = new SessionTable<SessionEntry>();
+const METADATA_PATHS = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-protected-resource/mcp/lite",
+]);
+
+const sessions = new SessionTable<SessionEntry>(sessionLimitsFromEnv());
+
+/** How long a body stays charged when the client hangs up while its call is still running. */
+const ABANDONED_BODY_HOLD_MS = 60_000;
 
 function closeEvicted(entries: SessionEntry[]): void {
   for (const e of entries) {
@@ -145,10 +166,12 @@ function sendResourceMetadata(res: http.ServerResponse): void {
 export interface HttpTransportOptions {
   port: number;
   healthPath?: string;
+  bodyBudget?: BodyBudgetLimits;
 }
 
 export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> {
   const { port, healthPath = "/health" } = opts;
+  const bodies = new BodyBudget(opts.bodyBudget ?? budgetForBodyLimit(maxBodyBytes()));
 
   const httpServer = http.createServer(async (req, res) => {
     try {
@@ -204,21 +227,13 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       }
 
       // ── RFC 9728 — OAuth Protected Resource Metadata ────────────────────────
-      if (
-        req.method === "GET" &&
-        (url.pathname === "/.well-known/oauth-protected-resource" ||
-          url.pathname === "/.well-known/oauth-protected-resource/mcp")
-      ) {
+      if (req.method === "GET" && METADATA_PATHS.has(url.pathname)) {
         sendResourceMetadata(res);
         return;
       }
 
       // ── CORS pre-flight for well-known routes ───────────────────────────────
-      if (
-        req.method === "OPTIONS" &&
-        (url.pathname === "/.well-known/oauth-protected-resource" ||
-          url.pathname === "/.well-known/oauth-protected-resource/mcp")
-      ) {
+      if (req.method === "OPTIONS" && METADATA_PATHS.has(url.pathname)) {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, OPTIONS",
@@ -229,7 +244,8 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       }
 
       // ── MCP endpoint ─────────────────────────────────────────────────────────
-      if (url.pathname !== "/mcp") {
+      const lite = url.pathname === "/mcp/lite";
+      if (!lite && url.pathname !== "/mcp") {
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "not_found" }));
         return;
@@ -258,9 +274,15 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
 
       // Validate the token via introspection (cached 45 s).
       let userId: string | null = null;
+      let client: ClientContext;
       try {
         const introspection = await introspectToken(token);
         userId = introspection.sub || null;
+        client = {
+          clientKey: clientKeyOf(token, introspection),
+          allowedBrandIds: allowedBrandIdsOf(introspection),
+          refreshAllowedBrandIds: async () => allowedBrandIdsOf(await introspectToken(token, { fresh: true })),
+        };
       } catch (err) {
         const e = err as Error & { status?: number };
         if (!e.status || e.status === 401) {
@@ -293,17 +315,24 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
-      if (entry && !sessionBelongsToUser(entry, userId)) {
+      if (entry && (entry.lite !== lite || !sessionBelongsToUser(entry, userId))) {
         // Same answer as an unknown id, so a guessed id reveals nothing.
         sendSessionNotFound(res);
         return;
       }
 
       // Read the (size-capped) body before any session is created, so a rejected body costs no session.
-      const body = req.method === "POST" ? await readJsonBody(req) : undefined;
+      if (res.destroyed) return; // hung up during introspection: "close" will not fire again
+      const lease = bodies.open(userId ?? "");
+      let dispatched = false;
+      res.once("close", () => {
+        if (dispatched && !res.writableFinished) setTimeout(() => lease.release(), ABANDONED_BODY_HOLD_MS).unref();
+        else lease.release();
+      });
+      const body = req.method === "POST" ? await readJsonBody(req, maxBodyBytes(), lease) : undefined;
 
       if (!entry) {
-        const admission = sessions.admit(userId);
+        const admission = sessions.admit(userId, Date.now(), client.clientKey);
         closeEvicted(admission.evicted);
         if (!admission.ok) {
           const status = admission.reason === "global_limit" ? 503 : 429;
@@ -319,8 +348,18 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => newSessionId,
         });
-        const server = createServer(token);
-        entry = { transport, server, token, sessionId: newSessionId, userId, lastActivity: Date.now(), inFlight: 0 };
+        const server = createServer(token, { lite });
+        entry = {
+          transport,
+          server,
+          lite,
+          token,
+          sessionId: newSessionId,
+          userId,
+          clientKey: client.clientKey,
+          lastActivity: Date.now(),
+          inFlight: 0,
+        };
         // Registered before the awaited connect so concurrent requests count against the caps.
         sessions.set(newSessionId, entry);
         transport.onclose = () => {
@@ -350,9 +389,12 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
 
       // Bind the validated bearer AND the session ID for the duration of this
       // request so all tool calls downstream can read them without process.env.
+      dispatched = true;
       await runWithToken(token, () =>
         runWithSession(currentEntry.sessionId, () =>
-          runWithUserId(userId, () => currentEntry.transport.handleRequest(req, res, body))
+          runWithUserId(userId, () =>
+            runWithClient(client, () => currentEntry.transport.handleRequest(req, res, body))
+          )
         )
       );
     } catch (err) {

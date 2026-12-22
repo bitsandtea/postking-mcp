@@ -140,12 +140,7 @@ export function registerBlockTools(server: McpServer) {
   // ── List block types (discovery) ──────────────────────────────────────────
   server.tool(
     "list_block_types",
-    [
-      "List the block catalog available for custom side pages: Tier 1 (the 12 built-in Uland sections) merged with Tier 2 (brand-visible `BlockType` rows seeded in the DB) — this ONE call is the entire runtime discovery mechanism for what add_block accepts.",
-      "A Tier 2 type added to the database is usable immediately, with no MCP server rebuild — always call this before composing a custom page rather than assuming a fixed list.",
-      "detail='short' (default) gives {key,tier,name,category}; 'medium' adds version/description/hasTemplate; 'full' includes the complete jsonSchema (and template for Tier 2) — use 'full' to see exactly what shape `props` must have for a given type before calling add_block/edit_block.",
-      "Tier 3 (`type: \"html\"`) is NOT listed here — it's always available, with `props: { html: \"<section class=\\\"blk-section\\\">...</section>\" }`, sanitized server-side against the blk-* CSS vocabulary and a strict tag/attribute allowlist.",
-    ].join(" "),
+    "List block types add_block accepts on custom side pages. Call before composing a page; new types appear without notice. detail: short (default) = key, tier, name, category; medium adds version, description, hasTemplate; full adds jsonSchema (and template), needed to see the props shape for add_block/edit_block. Type \"html\" is not listed but always available: props {html: \"<section class=\\\"blk-section\\\">...</section>\"}, sanitized to the blk-* CSS classes and a strict tag/attribute allowlist.",
     {
       brandId: brandOpt,
       detail: detailParam("short"),
@@ -174,35 +169,29 @@ export function registerBlockTools(server: McpServer) {
   // ── Add block ──────────────────────────────────────────────────────────────
   server.tool(
     "add_block",
-    [
-      "Add one block to a custom side page's `blocks[]` array. `type` must be a key from list_block_types (Tier 1/2), or the literal \"html\" (Tier 3, sanitized server-side).",
-      "`props` must match that type's schema exactly — call list_block_types(detail='full') first to see the required shape; a mismatch is rejected (not silently coerced) and the error names the offending field.",
-      "`position` is a 0-based insert index into the CURRENT blocks array; omit to append at the end. Out-of-range values clamp to the nearest valid index.",
-      "The server generates and returns the new block's id (`blk_xxxxxxxx`) — you don't choose it. Creates a new draft version on the side page (see list_side_page_versions); on a published page this stays draft-only until set_side_page_state({published:true}).",
-      "For html blocks, use only the blk-* CSS classes from the block contract (no Tailwind, no inline standard CSS, no <script>/<style>/<img> — <img> is emitted exclusively by the {{#img}} template construct on Tier 2 types, never hand-written).",
-    ].join(" "),
+    `Add one block to a custom (type:"custom") side page. Call list_block_types(detail='full') first: props must match the type's schema exactly or are rejected. Returns the new block id. Creates a draft version; a published page stays draft until set_side_page_state({published:true}). html blocks: only blk-* CSS classes from the block contract; no Tailwind, inline CSS, <script>, <style> or <img>.`,
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding. Must be a type:\"custom\" side page."
+          "Key from list_side_pages; nested keys like features/feature-1 as-is."
         ),
       type: z
         .string()
         .min(1)
-        .describe("Block type key from list_block_types (Tier 1/2), or \"html\" for a Tier 3 sanitized HTML block"),
+        .describe(`Key from list_block_types, or "html" (sanitized HTML block).`),
       props: z
         .record(z.string(), jsonValueSchema)
         .describe(
-          "Block props, matching the type's schema (see list_block_types detail='full'). For type=\"html\" this is { html: \"<section class=...>...</section>\" }."
+          `Per the type's schema. For html: {html: "<section class=...>...</section>"}.`
         ),
       position: z
         .number()
         .int()
         .min(0)
         .optional()
-        .describe("0-based insert index in the current blocks array. Omit to append at the end."),
+        .describe("0-based insert index; omit to append. Out of range is clamped."),
     },
     async ({ slug, sideKey, type, props, position }) => {
       const body: Record<string, unknown> = { type, props: coerceJsonValue(props) };
@@ -223,28 +212,24 @@ export function registerBlockTools(server: McpServer) {
   // ── Edit block ─────────────────────────────────────────────────────────────
   server.tool(
     "edit_block",
-    [
-      "Edit an existing block on a custom side page. Pass `props` to replace that block's ENTIRE props object (not a shallow merge — it must satisfy the type's full schema, same as add_block), and/or `type` to change which block type this block resolves to (props is then revalidated against the NEW type's schema — pass matching props in the same call, don't rely on the old props still being valid).",
-      "Fetch the block's current props first via view_side_page(detail='full') (look under overrides.blocks) if you only want to change one field — merge locally, then send the full object back.",
-      "Creates a new draft version. On a published page this stays draft-only until set_side_page_state({published:true}).",
-    ].join(" "),
+    "Edit a block on a custom side page. props REPLACES the whole props object (full schema, see list_block_types detail='full'); to change one field, read it with view_side_page(detail='full') under overrides.blocks, merge, send all. Changing type revalidates, so pass matching props too. Creates a draft version; a published page stays draft until set_side_page_state({published:true}).",
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Key from list_side_pages; nested keys like features/feature-1 as-is."
         ),
-      blockId: z.string().describe("Block id (blk_xxxxxxxx) from view_side_page's overrides.blocks"),
+      blockId: z.string().describe("blk_xxxxxxxx from view_side_page overrides.blocks."),
       type: z
         .string()
         .min(1)
         .optional()
-        .describe("New block type key. When changing type, also pass `props` matching the new type's schema."),
+        .describe("New block type; pass matching props."),
       props: z
         .record(z.string(), jsonValueSchema)
         .optional()
-        .describe("Replacement props object for this block — the FULL object, matching the (possibly new) type's schema, not a partial patch."),
+        .describe("Full replacement object, not a patch."),
     },
     async ({ slug, sideKey, blockId, type, props }) => {
       if (type === undefined && props === undefined) {
@@ -274,19 +259,16 @@ export function registerBlockTools(server: McpServer) {
   // ── Delete block ───────────────────────────────────────────────────────────
   server.tool(
     "delete_block",
-    [
-      "Permanently remove one block from a custom side page's blocks[] array. Pass confirm: true to proceed.",
-      "Creates a new draft version — recoverable via list_side_page_versions / restore_side_page_version even after deletion, since the version history is append-only.",
-    ].join(" "),
+    "Remove one block from a custom side page. Creates a new draft version, so recoverable via list_side_page_versions and restore_side_page_version.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Side page slug from list_side_pages; pass nested ones as-is, e.g. features/feature-1"
         ),
-      blockId: z.string().describe("Block id (blk_xxxxxxxx) from view_side_page's overrides.blocks"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      blockId: z.string().describe("blk_xxxxxxxx from view_side_page overrides.blocks"),
+      confirm: z.literal(true),
     },
     async ({ slug, sideKey, blockId }) => {
       try {
@@ -322,22 +304,18 @@ export function registerBlockTools(server: McpServer) {
   // ── Reorder blocks ─────────────────────────────────────────────────────────
   server.tool(
     "reorder_blocks",
-    [
-      "Reorder a custom side page's blocks[] array. `blockIds` must be the FULL, EXACT set of block ids the page currently has, in their new order — reorder cannot add or remove blocks (use add_block/delete_block for that) and a set mismatch is rejected.",
-      "Get the current ids and order via view_side_page(detail='full') → overrides.blocks[].id before calling this.",
-      "Creates a new draft version. On a published page this stays draft-only until set_side_page_state({published:true}).",
-    ].join(" "),
+    "Reorder a custom side page's blocks. blockIds must be exactly the current set (cannot add or remove; use add_block/delete_block), else rejected. Get ids from view_side_page(detail='full') overrides.blocks[].id. Creates a draft version; a published page stays unchanged until set_side_page_state({published:true}).",
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          `Slug from list_side_pages; nested keys like "features/feature-1" as-is.`
         ),
       blockIds: z
         .array(z.string())
         .min(1)
-        .describe("ALL of the page's current block ids, in the desired new order. Must be a permutation of the existing set — not a subset."),
+        .describe("All current block ids in the new order."),
     },
     async ({ slug, sideKey, blockIds }) => {
       try {

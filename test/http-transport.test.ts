@@ -72,16 +72,16 @@ test("a JSON-RPC batch over the cap is refused", async () => {
   assert.equal(res.status, 400);
 });
 
-test("per-user session cap refuses the 26th session, other users are unaffected, and old sessions keep working", async () => {
+test("per-user session cap refuses the 21st session, other users are unaffected, and old sessions keep working", async () => {
   const ids: string[] = [];
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 20; i++) {
     const r = await initialize("capped");
     assert.equal(r.status, 200, `session ${i}`);
     ids.push(r.sessionId as string);
   }
   const refused = await fetch(base, { method: "POST", headers: headersFor("capped"), body: initBody });
   assert.equal(refused.status, 429);
-  assert.match(((await refused.json()) as { error: { message: string } }).error.message, /25 open sessions/);
+  assert.match(((await refused.json()) as { error: { message: string } }).error.message, /20 open sessions/);
 
   const other = await initialize("someone-else");
   assert.equal(other.status, 200);
@@ -110,4 +110,43 @@ test("an unknown session id is still a 404 (redeploy behaviour) and another user
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }),
   });
   assert.equal(unknown.status, 404);
+});
+
+const rpc = (url: string, headers: Record<string, string>, method: string) =>
+  fetch(url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 3, method }) });
+
+test("/mcp/lite opens its own sessions, and a session id only works on the link that issued it", async () => {
+  const liteRes = await fetch(`${base}/lite`, { method: "POST", headers: headersFor("lite"), body: initBody });
+  assert.equal(liteRes.status, 200);
+  assert.match(await liteRes.text(), /find_tools/);
+  const liteId = liteRes.headers.get("mcp-session-id") as string;
+  const fullId = (await initialize("lite")).sessionId as string;
+  const session = (id: string) => headersFor("lite", { "mcp-session-id": id });
+
+  const listed = await rpc(`${base}/lite`, session(liteId), "tools/list");
+  assert.equal(listed.status, 200);
+  assert.match(await listed.text(), /"name":"run_delete"/);
+
+  for (const [url, id] of [[base, liteId], [`${base}/lite`, fullId]]) {
+    const crossed = await rpc(url, session(id), "ping");
+    assert.equal(crossed.status, 404);
+    assert.match(await crossed.text(), /Session not found/);
+  }
+});
+
+test("/mcp/lite answers pre-flight and has its own metadata path; other sub-paths stay 404", async () => {
+  const origin = new URL(base).origin;
+  assert.equal((await fetch(`${base}/lite`, { method: "OPTIONS" })).status, 204);
+
+  const metadata = `${origin}/.well-known/oauth-protected-resource`;
+  const own = await fetch(`${metadata}/mcp/lite`);
+  assert.equal(own.status, 200);
+  const document = (await own.json()) as { resource: string };
+  assert.equal(document.resource, "https://mcp.test.invalid/mcp");
+  assert.deepEqual(document, await (await fetch(metadata)).json());
+  assert.equal((await fetch(`${metadata}/mcp/lite`, { method: "OPTIONS" })).status, 204);
+
+  for (const url of [`${base}/other`, `${base}/lite/x`, `${metadata}/mcp/other`]) {
+    assert.equal((await fetch(url, { method: "POST", headers: headersFor("lite"), body: initBody })).status, 404);
+  }
 });

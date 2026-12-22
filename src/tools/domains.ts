@@ -27,7 +27,7 @@ export function registerDomainTools(server: McpServer) {
   // ── List domains ──────────────────────────────────────────────────────────
   server.tool(
     "list_domains",
-    "List all custom domains for the active brand. Lists default short; pass detail=medium/full for more fields including SSL status, verification, and connected blogs or landing pages.",
+    "List the brand's custom domains. Higher detail adds SSL status, verification, and connected blogs or landing pages.",
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       detail: detailParam("short"),
@@ -52,20 +52,16 @@ export function registerDomainTools(server: McpServer) {
   // ── Add domain ────────────────────────────────────────────────────────────
   server.tool(
     "add_domain",
-    [
-      "Add a new custom domain to the active brand. After adding, call verify_domain to check DNS and activate it.",
-      "hostingMode defaults to 'postking' (our infra serves it — verification checks BOTH an A record and a TXT ownership record). Pass hostingMode: 'self_hosted' when the customer's OWN infra will serve this domain — e.g. a landing page set to self_hosted distribution via set_landing_page_distribution, running against the public landing-pages API on their own server (see the example at https://github.com/bitsandtea/postking-selfhost, or any custom build). Self-hosted domains verify by TXT ownership record only — there's no A record to check, since the domain deliberately does NOT point at PostKing.",
-      "Mode-match rule: when you later call connect_landing_page_domain, this Domain's hostingMode MUST match the target page's distribution ('postking' <-> 'hosted', 'self_hosted' <-> 'self_hosted') — a mismatch 409s. Set hostingMode here to match the page's distribution (or set the page's distribution to match, via set_landing_page_distribution) before connecting.",
-    ].join(" "),
+    "Add a custom domain to the active brand, then call verify_domain to check DNS and activate it. Before connect_landing_page_domain, the domain's hostingMode must match the page's distribution (postking with hosted, self_hosted with self_hosted; set_landing_page_distribution changes it), else 409.",
     {
-      domain: z.string().describe("Domain name, e.g. 'myblog.com' (protocol and www stripped automatically)"),
-      primaryContentType: z.enum(["landing_page", "blog"]).optional().describe("What this domain primarily serves"),
-      isPrimary: z.boolean().optional().describe("Set as primary domain for the brand"),
+      domain: z.string().describe("e.g. 'myblog.com' (protocol and www are stripped)."),
+      primaryContentType: z.enum(["landing_page", "blog"]).optional().describe("What the domain mainly serves."),
+      isPrimary: z.boolean().optional().describe("Make it the brand's primary domain."),
       hostingMode: z
         .enum(["postking", "self_hosted"])
         .optional()
         .describe(
-          "'postking' (default, our infra serves it) or 'self_hosted' (the customer's own infra serves it; verification is TXT-only). See tool description."
+          "postking (default): PostKing serves it; verified by A and TXT records. self_hosted: the customer's own server serves it via the public landing-pages API; verified by TXT only, must not point at PostKing."
         ),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
@@ -81,11 +77,8 @@ export function registerDomainTools(server: McpServer) {
   // ── Verify domain ─────────────────────────────────────────────────────────
   server.tool(
     "verify_domain",
-    [
-      "Check DNS verification for a domain. For a 'postking'-hostingMode domain (the default), returns whether it's pointing to PostKing servers (A record) and whether the TXT ownership record was found, plus what's still needed.",
-      "For a 'self_hosted'-hostingMode domain, verification is TXT-ownership only — there's no A record to check (the domain deliberately does NOT point at PostKing). The response's `expected` DNS instructions omit the A record for these.",
-    ].join(" "),
-    { domainId: z.string().describe("Domain ID to verify (from list_domains)") },
+    "Check a domain's DNS verification and what's still needed. postking hosting mode (default) needs an A record to PostKing and a TXT ownership record. self_hosted needs only the TXT: the domain must not point at PostKing.",
+    { domainId: z.string().describe("From list_domains") },
     async ({ domainId }) => {
       const data = await api.post<any>(apiPath`/api/agent/v1/domains/${domainId}/verify`);
       return {
@@ -110,18 +103,11 @@ export function registerDomainTools(server: McpServer) {
   // ── Switch hosting mode (atomic) ──────────────────────────────────────────
   server.tool(
     "switch_domain_hosting_mode",
-    [
-      "Atomically switch a VERIFIED domain between 'postking' (PostKing/universal-lp serves it) and 'self_hosted' (the customer's own renderer serves it). In ONE transaction it flips the Domain's hostingMode, every landing page connected to it (distribution hosted <-> self_hosted) and every blog connected to it (hostingMode).",
-      "It NEVER disconnects the domain from anything and never touches canonical URLs, noindex, routing, URL patterns or siteBaseUrl — unlike delete_domain + re-adding, it is non-destructive and reversible by switching back.",
-      "Recommended: call it with dryRun: true first to preview what would change (changes.domain, changes.landingPages, changes.blogs), confirm with the user, then call again with dryRun: false (or omitted). dryRun writes nothing.",
-      "Returns { dryRun, domainId, domain, hostingMode, alreadyInTargetMode, changes: { domain, landingPages[], blogs[] }, pings, indexNow, indexNowVerifiedAt }. alreadyInTargetMode: true means nothing needed to change.",
-      "Errors: 404 domain_not_found; 409 domain_not_verified (run verify_domain first); 409 external_attachments (a page or blog with distribution/hostingMode 'external' is attached — external content cannot be switched; the error names them).",
-      "For a self_hosted target, the renderer also needs a revalidate secret on the domain — see set_domain_revalidate_secret.",
-    ].join(" "),
+    "Switch a VERIFIED domain between postking and self_hosted, along with every landing page and blog connected to it, in one transaction. Non-destructive and reversible: nothing is disconnected and URLs/noindex/routing stay; use instead of delete_domain + re-add. First call with dryRun: true, show the user the changes, confirm, then call for real. Errors: 404 domain_not_found; 409 domain_not_verified (run verify_domain); 409 external_attachments (an 'external' page or blog is attached and can't be switched). self_hosted also needs a revalidate secret: set_domain_revalidate_secret.",
     {
-      domainId: z.string().describe("Domain ID (from list_domains) — must be verified"),
-      hostingMode: z.enum(["postking", "self_hosted"]).describe("Target mode for the domain and everything connected to it"),
-      dryRun: z.boolean().optional().describe("true = preview only, writes nothing. Run this first and show the user the changes before switching for real."),
+      domainId: z.string().describe("From list_domains; must be verified."),
+      hostingMode: z.enum(["postking", "self_hosted"]).describe("Target mode."),
+      dryRun: z.boolean().optional().describe("true = preview only, writes nothing."),
     },
     async ({ domainId, hostingMode, dryRun }) => {
       try {
@@ -152,15 +138,11 @@ export function registerDomainTools(server: McpServer) {
   // ── Set / clear the revalidate secret ─────────────────────────────────────
   server.tool(
     "set_domain_revalidate_secret",
-    [
-      "Set or clear the shared revalidate secret on a domain. PostKing sends it as the x-revalidate-secret header on every cache-revalidate ping to a self_hosted site on that domain, so the customer's renderer can verify the ping came from PostKing.",
-      "Pass { domainId, secret } (at least 16 characters) to set it, or { domainId, clear: true } to remove it. Exactly one of secret / clear.",
-      "Write-only: the secret is never returned. The result only says { domainId, hasRevalidateSecret }. Do not repeat the secret back to the user or write it to files or logs after sending it.",
-    ].join(" "),
+    "Set or clear a domain's shared revalidate secret, sent as the x-revalidate-secret header on cache-revalidate pings to self_hosted sites. Pass exactly one of secret or clear:true. The secret is never returned. Do not repeat it to the user or write it to files or logs.",
     {
-      domainId: z.string().describe("Domain ID (from list_domains)"),
-      secret: z.string().min(16).optional().describe("New shared secret, at least 16 characters. Omit when clear is true."),
-      clear: z.boolean().optional().describe("true = remove the stored secret. Omit when passing secret."),
+      domainId: z.string().describe("From list_domains."),
+      secret: z.string().min(16).optional().describe("At least 16 characters."),
+      clear: z.boolean().optional().describe("true removes the stored secret."),
     },
     async ({ domainId, secret, clear }) => {
       if ((secret === undefined) === (clear !== true)) {
@@ -177,17 +159,14 @@ export function registerDomainTools(server: McpServer) {
   // ── Connect blog to publication ───────────────────────────────────────────
   server.tool(
     "connect_domain_to_publication",
-    "Connect a verified domain to a blog publication so articles are served from that domain. Mode-match rule: the Domain's hostingMode must match the publication's hostingMode (see set_publication_hosting_mode); a mismatch returns hosting_mode_mismatch. Supports three routingType modes: 'path' ({domain}/blog), 'root' (bare {domain}), and 'subdomain' (blog.{domain} — provisions a separate Domain row that needs its own DNS verification before it resolves).",
+    "Connect a verified domain to a blog publication so articles are served from it. Domain hostingMode must match the publication's (set_publication_hosting_mode), else hosting_mode_mismatch.",
     {
-      publicationId: z.string().describe("Blog publication ID (from list_blogs)"),
-      domainId: z.string().describe("Domain ID (from list_domains) — must belong to the same brand; for 'subdomain' mode, pass the APEX domain's ID (e.g. the row for 'acme.com'), not a blog.* row."),
+      publicationId: z.string().describe("From list_blogs."),
+      domainId: z.string().describe("From list_domains, same brand. For subdomain mode pass the APEX domain's ID (acme.com), not a blog.* row."),
       routingType: z.enum(["path", "root", "subdomain"]).optional().describe(
-        "How the blog is routed on the domain: " +
-          "'path' serves it at {domain}/blog (or a custom pathPrefix); " +
-          "'root' serves it at the bare domain root (the domain must not already have a landing page connected — 409 if it does); " +
-          "'subdomain' serves it at blog.{domain} — this creates (or reuses) a separate 'blog.<domain>' Domain row that needs its OWN DNS verification (a CNAME/A record for the 'blog' host) before it resolves; call add_domain/verify_domain again for that new row after connecting."
+        "path: {domain}/blog or pathPrefix. root: bare domain (409 if a landing page is connected). subdomain: blog.{domain}; creates/reuses a separate Domain row needing its OWN DNS verification (CNAME/A on 'blog'; run add_domain/verify_domain for it after connecting)."
       ),
-      pathPrefix: z.string().optional().describe("Path prefix if routingType is 'path', e.g. '/blog'"),
+      pathPrefix: z.string().optional().describe("For path routing, e.g. /blog."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ publicationId, domainId, routingType, pathPrefix, brandId }) => {

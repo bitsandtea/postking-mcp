@@ -4,7 +4,6 @@ import { jsonObject } from "../jsonValue.js";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
-import { etaFor } from "../etas.js";
 import { apiPath } from "../apiPath.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
@@ -46,10 +45,7 @@ export function registerStorylineTools(server: McpServer) {
   // ── List storylines ─────────────────────────────────────────────────────────
   server.tool(
     "storyline_list",
-    [
-      "List the brand's storylines (marketing plans).",
-      "short detail {id,title,status}; medium adds isLive, dates, promptSummary; full = raw.",
-    ].join(" "),
+    "List the brand's storylines (marketing plans).",
     { detail: detailParam("short"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
@@ -70,14 +66,10 @@ export function registerStorylineTools(server: McpServer) {
   // ── Create a storyline ──────────────────────────────────────────────────────
   server.tool(
     "storyline_create",
-    [
-      "Create a new storyline (marketing plan) for the brand.",
-      "Pass a prompt describing the campaign goal; optionally provide a title.",
-      "After creation, call storyline_clarify to gather context, then storyline_generate_brief.",
-    ].join(" "),
+    "Create a storyline (marketing plan) for the brand from a campaign goal. Next call storyline_clarify to gather context, then storyline_generate_brief.",
     {
-      prompt: z.string().min(1).describe("Campaign goal or intent — e.g. 'Q3 product launch for Feature X targeting SMBs'"),
-      title: z.string().optional().describe("Optional display title (auto-generated if omitted)"),
+      prompt: z.string().min(1).describe("Campaign goal, e.g. 'Q3 product launch for Feature X targeting SMBs'"),
+      title: z.string().optional().describe("Auto-generated if omitted."),
       brandId: brandOpt,
     },
     async ({ prompt, title, brandId }) => {
@@ -92,12 +84,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Get a storyline ─────────────────────────────────────────────────────────
   server.tool(
     "storyline_get",
-    [
-      "Fetch a single storyline by ID with its full state (brief, strategy, line items, status).",
-      "Returns full detail by default. Use detail=\"medium\" for a compact summary or detail=\"short\" for {id,title,status}.",
-    ].join(" "),
+    "Fetch one storyline: brief, strategy, line items, status. Full by default; detail=medium is a compact summary, short is id, title, status.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -119,17 +108,14 @@ export function registerStorylineTools(server: McpServer) {
   // ── Update a storyline ──────────────────────────────────────────────────────
   server.tool(
     "storyline_update",
-    [
-      "Update metadata on a storyline: title, live status, or start/end/launch dates.",
-      "Pass at least one field to change.",
-    ].join(" "),
+    "Update a storyline's title, live status or start/end/launch dates. Pass at least one.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      title: z.string().optional().describe("New display title"),
-      isLive: z.boolean().optional().describe("Whether the storyline is currently live/active"),
-      storylineStartDate: z.string().datetime().optional().describe("ISO 8601 start date for the storyline"),
-      storylineEndDate: z.string().datetime().optional().describe("ISO 8601 end date for the storyline"),
-      launchDate: z.string().datetime().nullable().optional().describe("ISO 8601 launch date, or null to clear it"),
+      storylineId: z.string(),
+      title: z.string().optional(),
+      isLive: z.boolean().optional(),
+      storylineStartDate: z.string().datetime().optional().describe("ISO 8601"),
+      storylineEndDate: z.string().datetime().optional().describe("ISO 8601"),
+      launchDate: z.string().datetime().nullable().optional().describe("ISO 8601; null clears"),
       brandId: brandOpt,
     },
     async ({ storylineId, title, isLive, storylineStartDate, storylineEndDate, launchDate, brandId }) => {
@@ -148,13 +134,10 @@ export function registerStorylineTools(server: McpServer) {
   // ── Delete (archive) a storyline ────────────────────────────────────────────
   server.tool(
     "storyline_delete",
-    [
-      "Archive (soft-delete) a storyline. Pass confirm: true to proceed.",
-      "Use storyline_restore to reverse this.",
-    ].join(" "),
+    "Archive (soft-delete) a storyline. Reversible with storyline_restore.",
     {
-      storylineId: z.string().describe("Storyline ID to archive"),
-      confirm: z.literal(true).describe("Must be true to confirm archiving"),
+      storylineId: z.string(),
+      confirm: z.literal(true),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -167,9 +150,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Restore a storyline ─────────────────────────────────────────────────────
   server.tool(
     "storyline_restore",
-    "Restore an archived storyline back to active state.",
+    "Restore an archived storyline to active.",
     {
-      storylineId: z.string().describe("Storyline ID to restore"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -182,14 +165,10 @@ export function registerStorylineTools(server: McpServer) {
   // ── Clarify (intake) ────────────────────────────────────────────────────────
   server.tool(
     "storyline_clarify",
-    [
-      "Run the intake/clarification step for a storyline.",
-      "The API returns follow-up questions or a readiness signal; call iteratively until the system has enough context.",
-      "After clarification is complete, call storyline_generate_brief.",
-    ].join(" "),
+    "Storyline intake step. Returns follow-up questions or a readiness signal; call repeatedly until ready, then call storyline_generate_brief.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      userMessage: z.string().optional().describe("User's response to the last clarifying question (omit for the first call)"),
+      storylineId: z.string(),
+      userMessage: z.string().optional().describe("Answer to the last question. Omit on the first call."),
       brandId: brandOpt,
     },
     async ({ storylineId, userMessage, brandId }) => {
@@ -204,17 +183,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Generate brief (async) ──────────────────────────────────────────────────
   server.tool(
     "storyline_generate_brief",
-    (() => {
-      const eta = etaFor("storyline_generate_brief");
-      return [
-        "Async. Generate the marketing brief for a storyline (positioning, key messages, audience, timing, tone notes).",
-        "Returns { operationId, status } — poll get_job with the operationId until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-        "After completion, review the brief with storyline_get, then call storyline_confirm_brief to advance to strategy.",
-      ].join(" ");
-    })(),
+    "Generate a storyline's marketing brief. Async (~1-3 min): returns operationId; poll get_job until state=completed. Then review with storyline_get and call storyline_confirm_brief to advance to strategy.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -227,33 +198,28 @@ export function registerStorylineTools(server: McpServer) {
   // ── Set brief (manual PUT) ──────────────────────────────────────────────────
   server.tool(
     "storyline_set_brief",
-    [
-      "Manually set (replace) the full brief for a storyline.",
-      "Use to provide a human-authored brief or to push back an edited version retrieved via storyline_get.",
-      "Pass the complete brief object and the current expectedVersion (use 0 when setting from scratch).",
-      "After setting, call storyline_confirm_brief to advance to strategy generation.",
-    ].join(" "),
+    "Replace a storyline's whole brief with your own or an edited one (from storyline_get). Then call storyline_confirm_brief to move to strategy generation.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       brief: z.object({
-        positioning: z.string().describe("Brand positioning statement for this campaign"),
-        audience: z.array(z.string()).describe("Target audience segments"),
-        keyMessages: z.array(z.string()).describe("Core messages the campaign should communicate"),
+        positioning: z.string(),
+        audience: z.array(z.string()),
+        keyMessages: z.array(z.string()),
         timing: z.object({
-          startDate: z.string().describe("Campaign start date (ISO 8601 date string)"),
-          endDate: z.string().describe("Campaign end date (ISO 8601 date string)"),
-          launchDate: z.string().optional().describe("Optional launch date (ISO 8601 date string)"),
-        }).describe("Campaign timing window"),
-        proofPoints: z.array(z.string()).describe("Evidence or credibility points supporting the campaign"),
-        dos: z.array(z.string()).describe("Tone and style guidelines — things to do"),
-        donts: z.array(z.string()).describe("Tone and style guidelines — things to avoid"),
-        toneNotes: z.string().describe("Overall tone of voice guidance for this campaign"),
+          startDate: z.string().describe("ISO 8601 date"),
+          endDate: z.string().describe("ISO 8601 date"),
+          launchDate: z.string().optional().describe("ISO 8601 date"),
+        }),
+        proofPoints: z.array(z.string()),
+        dos: z.array(z.string()).describe("Tone/style do's"),
+        donts: z.array(z.string()).describe("Tone/style don'ts"),
+        toneNotes: z.string(),
         links: z.array(z.object({
-          label: z.string().describe("Human-readable label for the link"),
-          url: z.string().describe("URL"),
-        })).describe("Reference links (product pages, press, assets) relevant to the campaign"),
-      }).describe("Full brief object — replaces the entire current brief"),
-      expectedVersion: z.number().int().min(0).describe("Optimistic-concurrency version from the current brief (pass 0 when setting from scratch)"),
+          label: z.string(),
+          url: z.string(),
+        })).describe("Reference links"),
+      }).describe("Full brief; replaces the current one."),
+      expectedVersion: z.number().int().min(0).describe("Current brief version; 0 when setting from scratch"),
       brandId: brandOpt,
     },
     async ({ storylineId, brief, expectedVersion, brandId }) => {
@@ -266,15 +232,11 @@ export function registerStorylineTools(server: McpServer) {
   // ── AI-edit brief ───────────────────────────────────────────────────────────
   server.tool(
     "storyline_edit_brief",
-    [
-      "Apply an AI-driven edit to the current brief using a natural-language instruction.",
-      "Examples: 'Make the tone more casual', 'Add a proof point about our 99% uptime SLA'.",
-      "Optionally pass expectedVersion for optimistic concurrency.",
-    ].join(" "),
+    "AI edit of the storyline's current brief from a plain-language instruction, e.g. 'Make the tone more casual' or 'Add a proof point about our 99% uptime SLA'.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      instruction: z.string().min(1).describe("Natural-language edit instruction"),
-      expectedVersion: z.number().int().min(0).optional().describe("Optimistic-concurrency version (omit to skip version check)"),
+      storylineId: z.string(),
+      instruction: z.string().min(1).describe("Edit instruction."),
+      expectedVersion: z.number().int().min(0).optional().describe("Optimistic-concurrency version; omit to skip the check."),
       brandId: brandOpt,
     },
     async ({ storylineId, instruction, expectedVersion, brandId }) => {
@@ -289,12 +251,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Confirm brief ───────────────────────────────────────────────────────────
   server.tool(
     "storyline_confirm_brief",
-    [
-      "Confirm (lock) the brief for a storyline, advancing it to the strategy phase.",
-      "After confirmation, call storyline_generate_strategy.",
-    ].join(" "),
+    "Lock a storyline's brief and move to the strategy phase. Then call storyline_generate_strategy.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -307,12 +266,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Get strategy ────────────────────────────────────────────────────────────
   server.tool(
     "storyline_get_strategy",
-    [
-      "Fetch the strategy and line items for a storyline.",
-      "Returns full detail by default (raw strategy + all line items). Use detail=\"medium\" for a compact summary or detail=\"short\" for {id,status} + line-item count.",
-    ].join(" "),
+    "Fetch a storyline's strategy and line items. Full by default; detail=medium is a compact summary, short is id, status and item count.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -342,17 +298,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Generate strategy (async) ───────────────────────────────────────────────
   server.tool(
     "storyline_generate_strategy",
-    (() => {
-      const eta = etaFor("storyline_generate_strategy");
-      return [
-        "Async. Generate the strategy and line-items for a storyline based on its confirmed brief.",
-        "Returns { operationId, status } — poll get_job with the operationId until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-        "After completion, review with storyline_get_strategy, then optionally edit with storyline_edit_strategy or add/remove line items.",
-      ].join(" ");
-    })(),
+    "Generate strategy and line items from the storyline's confirmed brief. Async (~2-5 min): returns operationId; poll get_job until completed. Then review with storyline_get_strategy; optionally edit with storyline_edit_strategy or add/remove line items.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -365,13 +313,10 @@ export function registerStorylineTools(server: McpServer) {
   // ── AI-edit strategy ────────────────────────────────────────────────────────
   server.tool(
     "storyline_edit_strategy",
-    [
-      "Apply an AI-driven edit to the current strategy using a natural-language instruction.",
-      "Examples: 'Add a LinkedIn video post for launch week', 'Remove the influencer outreach line items'.",
-    ].join(" "),
+    "AI edit of a storyline's current strategy from a natural-language instruction, e.g. 'Add a LinkedIn video post for launch week'.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      instruction: z.string().min(1).describe("Natural-language instruction for editing the strategy and/or line items"),
+      storylineId: z.string(),
+      instruction: z.string().min(1).describe("What to change in the strategy and/or line items."),
       brandId: brandOpt,
     },
     async ({ storylineId, instruction, brandId }) => {
@@ -384,13 +329,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Estimate credits (read-only dry-run) ────────────────────────────────────
   server.tool(
     "storyline_estimate",
-    [
-      "Read-only dry-run. Estimate the credits required to execute the storyline without actually running it.",
-      "Use before storyline_execute to surface the cost to the user for approval.",
-      "Returns { estimatedCredits, lineItemBreakdown } or similar.",
-    ].join(" "),
+    "Dry run: estimate the credits to execute a storyline without running it. Use before storyline_execute to get the user's approval of the cost.",
     {
-      storylineId: z.string().describe("Storyline ID"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {
@@ -403,19 +344,16 @@ export function registerStorylineTools(server: McpServer) {
   // ── Add a line item ─────────────────────────────────────────────────────────
   server.tool(
     "storyline_add_line_item",
-    [
-      "Add a new line item (deliverable) to a storyline's strategy.",
-      "Specify the channel, type, title, description, and a config map (pass {} if no extra config).",
-    ].join(" "),
+    "Add a deliverable (line item) to a storyline's strategy.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      channel: z.string().min(1).describe("Publishing channel — e.g. 'linkedin', 'twitter', 'blog', 'email'"),
-      type: z.string().min(1).describe("Content type — e.g. 'post', 'article', 'newsletter', 'video'"),
-      title: z.string().min(1).describe("Line-item headline / title"),
-      description: z.string().min(1).describe("What this piece of content should achieve or cover"),
-      targetDate: z.string().optional().describe("Target publish date (ISO 8601)"),
-      automatable: z.boolean().optional().describe("Whether PostKing can auto-generate this item (defaults to server-side logic)"),
-      config: jsonObject.describe("Channel/type-specific configuration — pass {} if none"),
+      storylineId: z.string(),
+      channel: z.string().min(1).describe("e.g. 'linkedin', 'twitter', 'blog', 'email'"),
+      type: z.string().min(1).describe("e.g. 'post', 'article', 'newsletter', 'video'"),
+      title: z.string().min(1),
+      description: z.string().min(1).describe("What the piece should achieve or cover"),
+      targetDate: z.string().optional().describe("ISO 8601"),
+      automatable: z.boolean().optional().describe("Whether PostKing can auto-generate it (server decides if omitted)"),
+      config: jsonObject.describe("Channel/type settings; {} if none"),
       brandId: brandOpt,
     },
     async ({ storylineId, channel, type, title, description, targetDate, automatable, config, brandId }) => {
@@ -431,18 +369,15 @@ export function registerStorylineTools(server: McpServer) {
   // ── Update a line item ──────────────────────────────────────────────────────
   server.tool(
     "storyline_update_line_item",
-    [
-      "Update a line item on a storyline — select/deselect, retitle, change description, targetDate, or config.",
-      "Pass only the fields to change.",
-    ].join(" "),
+    "Update a storyline line item. Pass only fields to change.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      itemId: z.string().describe("Line item ID from storyline_get_strategy"),
-      selected: z.boolean().optional().describe("Include (true) or exclude (false) this line item from execution"),
-      title: z.string().optional().describe("New title for the line item"),
-      description: z.string().optional().describe("New description for the line item"),
-      targetDate: z.string().optional().describe("New target publish date (ISO 8601)"),
-      config: jsonObject.optional().describe("Replacement channel/type-specific configuration"),
+      storylineId: z.string(),
+      itemId: z.string().describe("From storyline_get_strategy."),
+      selected: z.boolean().optional().describe("Include/exclude from execution."),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      targetDate: z.string().optional().describe("Publish date, ISO 8601."),
+      config: jsonObject.optional().describe("Replaces the channel/type-specific config."),
       brandId: brandOpt,
     },
     async ({ storylineId, itemId, selected, title, description, targetDate, config, brandId }) => {
@@ -461,11 +396,11 @@ export function registerStorylineTools(server: McpServer) {
   // ── Delete a line item ──────────────────────────────────────────────────────
   server.tool(
     "storyline_delete_line_item",
-    "Permanently remove a line item from a storyline's strategy. Pass confirm: true to proceed.",
+    "Permanently delete a line item from a storyline's strategy.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      itemId: z.string().describe("Line item ID to delete"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      storylineId: z.string(),
+      itemId: z.string(),
+      confirm: z.literal(true),
       brandId: brandOpt,
     },
     async ({ storylineId, itemId, brandId }) => {
@@ -478,17 +413,10 @@ export function registerStorylineTools(server: McpServer) {
   // ── Regenerate a line item (async) ──────────────────────────────────────────
   server.tool(
     "storyline_regenerate_line_item",
-    (() => {
-      const eta = etaFor("storyline_regenerate_line_item");
-      return [
-        "Async. Re-generate a single line item's content draft.",
-        "Returns { operationId, status } — poll get_job with the operationId until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Regenerate one storyline line item's content draft. Async (~1-3 min): returns operationId; poll get_job until state=completed.",
     {
-      storylineId: z.string().describe("Storyline ID"),
-      itemId: z.string().describe("Line item ID to regenerate"),
+      storylineId: z.string(),
+      itemId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, itemId, brandId }) => {
@@ -501,17 +429,9 @@ export function registerStorylineTools(server: McpServer) {
   // ── Execute storyline (async) ───────────────────────────────────────────────
   server.tool(
     "storyline_execute",
-    (() => {
-      const eta = etaFor("storyline_execute");
-      return [
-        "Async. Execute a storyline — generates content drafts for all selected line items.",
-        "Returns { operationId, status } — poll get_job with the operationId until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-        "Call storyline_estimate first to surface the credit cost before execution.",
-      ].join(" ");
-    })(),
+    "Generate content drafts for all selected line items of a storyline. Costs credits: call storyline_estimate first to show the cost. Async (~3-8 min): returns operationId; poll get_job until completed.",
     {
-      storylineId: z.string().describe("Storyline ID to execute"),
+      storylineId: z.string(),
       brandId: brandOpt,
     },
     async ({ storylineId, brandId }) => {

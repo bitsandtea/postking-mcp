@@ -16,6 +16,7 @@ The server exposes **362 tools across 44 modules** — full parity with the `pos
 ## Get connected
 
 - **Hosted connection URL:** `https://mcp.postking.app/mcp` — add it as a custom connector / remote MCP server; your client handles sign-in.
+  - **Shorter tool list:** `https://mcp.postking.app/mcp/lite` lists 30 tools instead of all of them; the agent finds and runs the rest through `find_tools`. Use it when your client loads every tool upfront and the full list costs too much context; otherwise use `/mcp`.
 - **No account yet?** [Create one](https://try.postking.app/auth/register?utm_source=github-postking-mcp&utm_medium=readme) — or just connect: the approval screen lets you sign up on the spot and brings you straight back.
 - **Setup guide for Claude, ChatGPT and Cursor:** [postking.app/mcp](https://postking.app/mcp?utm_source=github-postking-mcp&utm_medium=readme)
 - **What PostKing does:** [postking.app](https://postking.app/?utm_source=github-postking-mcp&utm_medium=readme)
@@ -83,7 +84,7 @@ No API keys to copy. PostKing uses a device login flow:
 4. Tell Claude: **"Done"**
 5. Claude calls `login_complete` → saves your token to `~/.postking/credentials.json`
 
-You never need to log in again. The token is permanent.
+You never need to log in again. The token is permanent. It is saved together with the API URL that issued it and is only sent to that origin; if you point `POSTKING_API_URL` somewhere else, you are asked to log in there (logging in replaces the saved credential).
 
 ---
 
@@ -315,7 +316,11 @@ _Canonical flow: `seo_add_seeds` → `seo_generate_keywords` → `seo_categorize
 
 **Uploading local files (stdio).** `upload_asset` with `filePath` only reads files inside the MCP server's working directory and your `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies` and `~/Documents` folders, and only image, video and document types PostKing accepts. Hidden files and folders (`.ssh`, `.env`, ...) and credential-looking file names are refused. To allow another folder, set `POSTKING_UPLOAD_DIRS` in the MCP server's environment to a list of folders (`:`-separated on macOS/Linux, `;` on Windows) and restart the server.
 
-**Hosted server limits.** Request bodies are capped at 16 MiB (override with `POSTKING_MCP_MAX_BODY_BYTES`), each user can hold 25 open sessions and 5 chunked uploads at once, and idle sessions/uploads expire.
+**Hosted server limits.** Request bodies are capped at 16 MiB each (override with `POSTKING_MCP_MAX_BODY_BYTES`). Bodies in flight are capped at 96 MiB across the server and 40 MiB per user, and bodies over 1 MiB at 6 at once across the server and 2 per user; over a limit the request gets 429 (your own limit) or 503 (server busy) with `Retry-After`. Sessions are capped at 20 per connected client (OAuth client or API key), 25 per user and 250 across the server (override with `POSTKING_MCP_MAX_SESSIONS`; allow about 6.5 MB of heap per session). Each user can hold 5 chunked uploads at once. Idle sessions and uploads expire.
+
+**Tool arguments** are limited to 20,000 elements (array items plus object fields) per call, on both transports. Split larger bulk keyword operations into several calls.
+
+The active brand is remembered per user and connected client, and `set_active_brand` refuses a brand the connection has no access to.
 
 ### Post visuals (cards & carousels)
 | Tool | Description |
@@ -594,6 +599,10 @@ Test locally by pointing Claude Desktop at the built file:
 |----------|---------|-------------|
 | `POSTKING_API_URL` | `https://try.postking.app` | Override the API base URL |
 | `POSTKING_API_TOKEN` | — | Skip device login by providing a token directly |
+
+**`.env` files.** The published stdio server does not read a `.env` file: set variables in your MCP client's server configuration. The HTTP server reads only the `.env` next to the app (the package root), and variables already in the environment win. `npm run dev` and `npm run dev:http` also load `./.env`.
+
+A local API on `https://localhost`, `https://127.0.0.1` or `https://[::1]` may use a self-signed certificate. Certificates are verified for every other host.
 
 ---
 

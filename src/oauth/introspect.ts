@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { config, oauthConfig } from "../config.js";
+import { apiFetch } from "../apiFetch.js";
 
 export interface IntrospectionResult {
   sub: string;
@@ -15,6 +16,7 @@ export interface IntrospectionResult {
   brand_id: string | null;
   brand_ids?: string[];
   client_id: string | null;
+  token_type: "oauth" | "api_key";
   /** Unix seconds; Infinity for API keys with no expiry. */
   exp: number;
 }
@@ -67,6 +69,21 @@ export function _clearCacheForTest(): void {
   cache.clear();
 }
 
+/**
+ * Stable identity of the connected client: OAuth tokens rotate on refresh, so
+ * they go by client id (a new sign-in replaces that client's earlier grant);
+ * an API key is its own identity.
+ */
+export function clientKeyOf(token: string, info: IntrospectionResult): string {
+  return info.token_type === "oauth" && info.client_id ? `client:${info.client_id}` : `token:${tokenHash(token)}`;
+}
+
+/** The token's brand allow-list, or null when unrestricted. Mirrors the API's own rule. */
+export function allowedBrandIdsOf(info: IntrospectionResult): string[] | null {
+  if (info.brand_ids?.length) return info.brand_ids;
+  return info.brand_id ? [info.brand_id] : null;
+}
+
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -83,11 +100,12 @@ function isExpired(entry: CacheEntry): boolean {
  * - 403: insufficient scope (caller checks scope; this fn does not check scope)
  *
  * Returns the introspection result on success.
+ * `fresh` skips the cache, for when a just-granted brand must be visible.
  */
-export async function introspectToken(token: string): Promise<IntrospectionResult> {
+export async function introspectToken(token: string, opts: { fresh?: boolean } = {}): Promise<IntrospectionResult> {
   const hash = tokenHash(token);
 
-  const cached = cache.get(hash);
+  const cached = opts.fresh ? undefined : cache.get(hash);
   if (cached && !isExpired(cached)) {
     // Even on a cache hit, reject if the token's actual exp has passed —
     // the cache TTL (45s) may outlive a short-lived token.
@@ -111,7 +129,7 @@ export async function introspectToken(token: string): Promise<IntrospectionResul
   const url = `${config.apiUrl}/api/oauth/introspect`;
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await apiFetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -172,6 +190,7 @@ export async function introspectToken(token: string): Promise<IntrospectionResul
     brand_id: data.brand_id ?? null,
     brand_ids: data.brand_ids,
     client_id: data.client_id ?? null,
+    token_type: isApiKey ? "api_key" : "oauth",
     exp: data.exp ?? Number.POSITIVE_INFINITY,
   };
 

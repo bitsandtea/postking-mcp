@@ -26,7 +26,7 @@ describe("landing page tool descriptions", () => {
   beforeEach(() => post.mockReset());
 
   it("documents the title.prefix example and the poll URL", () => {
-    expect(tool("set_landing_page_section").description).toContain("field='title.prefix'");
+    expect(tool("set_landing_page_section").description).toContain("field=title.prefix");
     expect(tool("regenerate_landing_page").description).toContain("pollUrl");
   });
 });

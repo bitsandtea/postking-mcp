@@ -58,16 +58,11 @@ function newestFirst(rows: Row[]): Row[] {
 export function registerMediumArticleTools(server: McpServer) {
   server.tool(
     "rewrite_for_medium",
-    [
-      "Make a Medium version of an existing blog article, in the background. mode 'light' (default) keeps the author's wording and only edits the title, subtitle, opening, typos, anything Medium cannot show, and the ending. mode 'full' rewrites everything.",
-      "It runs the anti-slop pass on what it writes. It costs credits like generate_social_article (text only, reserved up front, refunded if it fails). The blog article itself is never changed.",
-      "Async: returns { articleId, operationId }. Poll get_job(operationId, wait: true) until 'completed', then review the result with the user via get_social_article (it shows the rewrite report: title options, tags, what needs the author's input, changes, words kept, failed checks). Do not resubmit while it runs: a second request returns the running one.",
-      "Then call send_to_medium to queue it for the PostKing extension. Nothing reaches Medium until the user presses Send there.",
-    ].join(" "),
+    "Make a Medium version of a blog article; the article itself is not changed. Runs the anti-slop pass. Costs credits (text only, reserved up front, refunded on failure). Async: returns {articleId, operationId}; poll get_job(operationId, wait: true). Don't resubmit while running (returns the running one). Then review with the user via get_social_article (title options, tags, what needs author input, changes, words kept, failed checks), and call send_to_medium to queue it for the PostKing extension. Nothing reaches Medium until the user presses Send there.",
     {
-      sourceBlogArticleId: z.string().min(1).describe("Blog article id (list_blogs). It does not have to be published; without a public URL Medium just cannot link back to it."),
-      mode: z.enum(["light", "full"]).optional().describe("light (default): edit the author's text lightly. full: rewrite everything."),
-      instructions: z.string().optional().describe("Extra direction for the rewrite, e.g. a product to mention or a tone."),
+      sourceBlogArticleId: z.string().min(1).describe("Blog article id from list_blogs. Need not be published, but without a public URL Medium can't link back."),
+      mode: z.enum(["light", "full"]).optional().describe("light (default): keep the author's wording; edit only title, subtitle, opening, typos, anything Medium can't show, and the ending. full: rewrite everything."),
+      instructions: z.string().optional().describe("Extra direction, e.g. a product to mention or a tone."),
       brandId: brandOpt,
     },
     async ({ brandId, ...rest }) => {
@@ -85,16 +80,11 @@ export function registerMediumArticleTools(server: McpServer) {
 
   server.tool(
     "send_to_medium",
-    [
-      "Queue a Medium version for sending. Pass exactly one of articleId (an existing Medium version) or sourceBlogArticleId (a blog article).",
-      "With sourceBlogArticleId: version 'as_is' (free) creates a Medium version that imports the blog article unchanged; version 'rewrite' (default) uses the newest draft or ready rewrite for that blog, or tells you to call rewrite_for_medium first (this tool never starts a paid rewrite). With articleId the version is simply marked ready.",
-      "IMPORTANT: this does NOT create anything in Medium. The draft does not exist in Medium until the user presses Send in the PostKing browser extension (popup, Medium tab) or on the article's page in PostKing, in a browser logged in to Medium. An agent cannot drive the user's browser. Nothing is ever published automatically: the extension only makes a draft and the user publishes it on Medium.",
-      "Returns the dashboard link. The blog article does not have to be published: without a public https URL the draft is a new story with no canonical link back to the blog (the result warns about it).",
-    ].join(" "),
+    "Queue a Medium version for sending. Pass exactly one of articleId or sourceBlogArticleId. articleId marks that version ready. version=rewrite uses the newest draft/ready rewrite, else tells you to call rewrite_for_medium (no paid rewrite starts here).\nThis creates nothing on Medium: the user must press Send in the PostKing browser extension (Medium tab) or on the article page in PostKing, while logged in to Medium. It only makes a draft; the user publishes. Returns the dashboard link. If the blog has no public https URL, the draft has no canonical link back.",
     {
-      articleId: z.string().optional().describe("Medium version id (from rewrite_for_medium or list_social_articles with platform medium)."),
-      sourceBlogArticleId: z.string().optional().describe("Blog article id (list_blogs)."),
-      version: z.enum(["rewrite", "as_is"]).optional().describe("With sourceBlogArticleId only. rewrite (default): use the newest existing rewrite. as_is: send the blog article unchanged (free)."),
+      articleId: z.string().optional().describe("Medium version id (rewrite_for_medium or list_social_articles platform medium)."),
+      sourceBlogArticleId: z.string().optional().describe("From list_blogs."),
+      version: z.enum(["rewrite", "as_is"]).optional().describe("Only with sourceBlogArticleId. rewrite (default), or as_is (free, blog unchanged)."),
       brandId: brandOpt,
     },
     async ({ articleId, sourceBlogArticleId, version, brandId }) => {

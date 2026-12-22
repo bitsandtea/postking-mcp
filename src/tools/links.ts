@@ -29,18 +29,13 @@ const SECTIONS = [
 export function registerLinkTools(server: McpServer) {
   server.tool(
     "dashboard_link",
-    [
-      "Return a clickable browser link to a PostKing dashboard page.",
-      "Returns the correct dashboard URL, so there is no need to construct one by hand.",
-      "The SEO roadmap / content plan is section 'seo_briefs' (or 'seo' for the overview) — there is NO '/seo/roadmap' page.",
-    ].join(" "),
+    "Get a browser link to a PostKing dashboard page; don't construct URLs by hand. SEO roadmap/content plan is 'seo_briefs' ('seo' = overview); there is no /seo/roadmap page.",
     {
       section: z
         .enum(SECTIONS)
         .optional()
         .describe(
-          "Dashboard section to link to. Defaults to 'overview'. " +
-          "SEO roadmap/content plan → 'seo_briefs'. Reddit module → 'reddit'."
+          "Default 'overview'."
         ),
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
     },

@@ -19,22 +19,7 @@ export function registerSeoPublicationTargetTools(server: McpServer) {
   // ── Read current publication targets ────────────────────────────────────
   server.tool(
     "seo_get_publication_targets",
-    [
-      "Read-only. Returns, per enabled brand content language, which blog publication SEO article " +
-        "generation (seo_write_article) will file that language's articles into.",
-      "Returns { targets }. `targets` is an array with one entry per enabled brand content language " +
-        "(default language first): { languageCode, source: \"explicit\"|\"auto\"|\"none\", publication, " +
-        "candidates }. `publication` (and each entry in `candidates`) is { id, title, languageCode, " +
-        "publicUrl, articleCount } or null.",
-      "`source` explains how `publication` was picked: \"explicit\" means the user pinned it (via " +
-        "seo_set_publication_target); \"auto\" means it's the first publication in that language by " +
-        "creation date — the implicit default when nothing is pinned; \"none\" means there is no " +
-        "publication in that language yet — one is auto-created the first time an article is written.",
-      "`candidates` lists every publication the brand has in that language (including the current " +
-        "`publication`), so you can see what else is available before pinning a different one.",
-      "Call this before seo_write_article whenever a brand has 2+ publications, and show the user the " +
-        "publication's title + publicUrl so they know where the article will land.",
-    ].join(" "),
+    "Read-only. Shows which blog publication seo_write_article will file each enabled content language into. Returns { targets } (default language first): { languageCode, source, publication, candidates }. source: explicit = pinned via seo_set_publication_target; auto = oldest publication in that language; none = no publication yet, one is auto-created on first write. publication may be null; candidates lists all publications in that language. Call before seo_write_article when the brand has 2+ publications, and show the user the target's title + publicUrl.",
     {
       brandId: brandOpt,
     },
@@ -48,39 +33,20 @@ export function registerSeoPublicationTargetTools(server: McpServer) {
   // ── Set a publication target ────────────────────────────────────────────
   server.tool(
     "seo_set_publication_target",
-    [
-      "Pin which blog publication SEO article generation (seo_write_article) files a given content " +
-        "language's articles into, overriding the implicit \"auto\" default (first publication in that " +
-        "language by creation date). Pass `publicationId: null` to unpin and return to automatic.",
-      "`languageCode` is a content-language code such as \"en\" or \"pt-BR\" — NOT the DataForSEO market " +
-        "code used by seo_set_market_settings — and must already be one of the brand's enabled languages " +
-        "(see get_brand_languages).",
-      "The publication's own languageCode must match `languageCode`, or the server rejects the call with " +
-        "HTTP 400 — an article inherits its language from its publication, so a mismatch would misfile it. " +
-        "Get candidate publication ids from list_publications or from the `candidates` array in " +
-        "seo_get_publication_targets.",
-      "Returns 404 if `publicationId` doesn't belong to this brand.",
-      "This only affects FUTURE SEO-generated articles. To move an already-written article, use " +
-        "update_blog_article with its `publicationId` param instead. To create a new publication first, " +
-        "use create_publication.",
-      "Returns { ok, target }.",
-    ].join(" "),
+    "Pin which blog publication gets future seo_write_article output for a content language (default: the oldest publication in that language). The publication's language must match, else 400. 404 if the publication isn't this brand's. To move an existing article use update_blog_article with publicationId; to create a publication use create_publication.",
     {
       languageCode: z
         .string()
         .min(2)
         .describe(
-          "Content-language code, e.g. \"en\", \"pt-BR\" (NOT a DataForSEO market code). Must be one of " +
-            "the brand's enabled languages — check with get_brand_languages."
+          "Content language, e.g. en or pt-BR (not a DataForSEO market code). Must be enabled for the brand (get_brand_languages)."
         ),
       publicationId: z
         .string()
         .min(1)
         .nullable()
         .describe(
-          "Publication id to pin for this language, from list_publications or the `candidates` array in " +
-            "seo_get_publication_targets. Pass null to unpin and revert to automatic (first publication in " +
-            "that language by creation date)."
+          "From list_publications or seo_get_publication_targets candidates. null unpins (back to automatic)."
         ),
       brandId: brandOpt,
     },

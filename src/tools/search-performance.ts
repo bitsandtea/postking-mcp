@@ -44,8 +44,6 @@ import { apiPath, apiQuery } from "../apiPath.js";
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
 const DAYS = z.union([z.literal(7), z.literal(28), z.literal(90), z.literal(180), z.literal(480)]);
-const DAYS_DESC = "Lookback window in days: 7, 28, 90, 180, or 480. Default 90.";
-
 // ── Tool registration ─────────────────────────────────────────────────────
 
 export function registerSearchPerformanceTools(server: McpServer) {
@@ -55,31 +53,25 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_performance ────────────────────────────────────────────────
   server.tool(
     "search_performance",
-    [
-      "Search Console (Google/Bing) + GA4 performance readout for the brand — clicks, impressions, CTR, position, GA4 session/engagement/revenue numbers, an experimental search-to-GA funnel, and per-content-asset rollups. Proxies the Search Performance dashboard's core read model.",
-      "Pick which slices to return with `sections` (default [\"summary\", \"analytics\"] — GA4 is the headline gap this tool used to miss entirely): \"summary\" = per-provider Search Console totals (never includes a google_analytics row — GA4 has no clicks/impressions/position concept, see below); \"queries\" = top search queries; \"pages\" = top landing pages; \"timeseries\" = clicks/impressions over time, bucketed by `granularity` and combined across providers into columnar {dates,clicks,impressions} arrays; \"analytics\" = the GA4 readout (sessions, engagement, revenue, AI-referral traffic, channel breakdown); \"funnel\" = the experimental Seen-to-Clicked-to-Visited-to-Engaged-to-Converted funnel (null unless both a search-console AND a GA connection are active); \"content\" = per-content-asset SEO+GA4 rollup (topContentDegraded is surfaced when the server failed to join content assets this call). The response echoes `availableSections`.",
-      "`provider` filters \"summary\"/\"timeseries\" to one connected source. Passing `provider: \"google_analytics\"` returns an empty (correctly so) `summary` — GA4 rows never appear there — and automatically adds the \"analytics\" section so you still get real numbers back; a `note` explains this when it happens.",
-      "`limit` (default 25, max 1000) and `offset` (default 0) page the \"queries\" and \"pages\" sections server-side: the response reports `queriesTotal` / `pagesTotal` (the real counts, not the returned slice), `offset`, `nextOffset` (null when nothing is left) and `truncated`; call again with offset=nextOffset to walk the full list (sorted by clicks, then impressions). Content rows and (at detail=\"medium\"/\"full\") the analytics section's channels/aiReferrals.bySource/aiReferrals.topLandedPages arrays are capped at min(limit, 200) per call. (at detail=\"medium\"/\"full\") the analytics section's channels/aiReferrals.bySource/aiReferrals.topLandedPages arrays. `detail` controls verbosity: short = headline scalars only, no timeseries; medium = adds capped breakdowns + timeseries downsampled to weekly buckets; full = the raw API shape, timeseries capped to the most recent `limit` points instead of bucketed.",
-      "For a single page's queries, trend and citations use `search_page_performance`. Requires at least one connected search source (see `search_sources`) — an unconnected brand returns an empty summary, not an error.",
-    ].join(" "),
+    "Search Console (Google/Bing) + GA4 performance for the brand. Choose slices with sections: summary (Search Console totals per provider; never GA4), queries, pages, timeseries (clicks/impressions), analytics (GA4 sessions, engagement, revenue, AI referrals, channels), funnel (experimental; null unless search and GA both connected), content (per-article SEO+GA4). queries/pages are paged: call again with offset=nextOffset (null = done). Sorted by clicks then impressions. detail: short = headline numbers, no timeseries; medium = capped breakdowns, weekly timeseries; full = raw, timeseries limited to last limit points. One page's queries, trend and citations: search_page_performance. No connected source (see search_sources) returns an empty summary, not an error.",
     {
-      days: DAYS.optional().default(90).describe(DAYS_DESC),
+      days: DAYS.optional().default(90).describe("Lookback days: 7, 28, 90, 180 or 480. Default 90."),
       provider: z
         .enum(["google_search_console", "bing_webmaster", "google_analytics"])
         .optional()
         .describe(
-          'Filter to one connected source. Omit to include every connected provider. "google_analytics" always forces the "analytics" section on (see tool description).'
+          "Filter summary/timeseries to one source. Omit for all. 'google_analytics' gives empty summary and adds analytics."
         ),
       origin: z
         .enum(["POSTKING", "POSTKING_EXTERNAL", "IMPORTED", "EXTERNAL"])
         .optional()
-        .describe("Filter by content-asset origin (advanced; usually omit)."),
+        .describe("Content-asset origin filter; usually omit."),
       sections: z
         .array(z.enum(SEARCH_PERFORMANCE_SECTIONS))
         .optional()
         .default(["summary", "analytics"])
         .describe(
-          'Which slices to include. Default ["summary", "analytics"] — add "queries"/"pages"/"timeseries"/"funnel"/"content" as needed. See availableSections in the response.'
+          "Default ['summary','analytics']."
         ),
       limit: z
         .number()
@@ -88,20 +80,20 @@ export function registerSearchPerformanceTools(server: McpServer) {
         .max(1000)
         .optional()
         .default(25)
-        .describe("Rows per call for queries/pages (default 25, max 1000); other list sections are capped at 200."),
+        .describe("Rows for queries/pages (default 25, max 1000); other lists capped at 200."),
       offset: z
         .number()
         .int()
         .min(0)
         .optional()
         .default(0)
-        .describe("Rows to skip in queries/pages (default 0). Pass the previous response's nextOffset to get the next page."),
-      granularity: z.enum(["day", "week", "month"]).optional().default("week").describe("Bucket size for the timeseries section (default week)."),
+        .describe("Rows to skip in queries/pages."),
+      granularity: z.enum(["day", "week", "month"]).optional().default("week").describe("Timeseries bucket, default week."),
       host: z
         .string()
         .optional()
         .describe(
-          "Hostname filter for the GA4 readout (analytics + funnel). 'marketing' (default) = the brand's own site hosts only, app/preview/internal traffic excluded; 'all' = every host; or one hostname such as 'example.com'. Falls back to unfiltered numbers (analytics.hosts.available=false) until host-aware data has synced."
+          "GA4 hostname filter (analytics, funnel): 'marketing' (default, brand's own site only), 'all', or a hostname. Unfiltered until host data syncs."
         ),
       detail: detailParam("short"),
       brandId: brandOpt,
@@ -126,22 +118,16 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_ai_visibility ─────────────────────────────────────────────
   server.tool(
     "search_ai_visibility",
-    [
-      "Deep AI Dive (GEO) visibility readout — how often the brand is mentioned/cited by AI answer engines (Google AI Overview, ChatGPT, Perplexity, Claude) vs. competitors, across topics. Proxies the AI Visibility dashboard door. Requires Starter (PRO)+ tier — a brand below that tier still gets an empty readout, not an error.",
-      "Pick which slices to return with `sections` (default [\"summary\", \"coverage\", \"outreach\"]): \"summary\" = headline blendedCoverage + latestRun + verification + measurement; \"coverage\" = coverageByTopic; \"outreach\" = outreachTargets; \"leaderboard\" = citation leaderboard; \"competitors\" = competitorFootprints + brandMatrix; \"channels\" = channelMix + domainSplit + ownedEarnedTrend; \"runs\" = run history; \"confidence\" = topicConfidence. The response always includes `availableSections` listing all of these.",
-      "Defaults to detail=\"short\" because the raw payload can run 30-80KB (blended coverage, per-topic breakdowns, citation leaderboard, competitor footprints, verification). detail=\"medium\" gives a fuller-but-still-capped view; \"full\" returns raw rows and is best used with a small `limit` on one section at a time.",
-      "`limit` (default 12, max 200) caps every list section, INCLUDING citation-like lists (outreachTargets, leaderboard, domainSplit.domains, competitorFootprints[].pages, verification.unreachableUrls, blendedCoverage.sources) — there is no separate lower cap on those anymore, so raising `limit` shows more of everything; each capped list still reports its own `*Total` count alongside. The default is kept lower than this file's other tools because the default sections (summary+coverage+outreach) already combine several capped lists at once — raise `limit` explicitly for a fuller pull.",
-      "Pass `market` to scope to one configured market key (see the dashboard's Markets axis) — an unrecognized or unset market degrades to an empty readout rather than a 400.",
-    ].join(" "),
+    "AI answer engine visibility (Google AI Overview, ChatGPT, Perplexity, Claude): brand mentions/citations vs competitors, by topic. Below Starter (PRO) tier returns an empty readout, not an error. Choose slices with sections. Payload can be 30-80KB: keep detail short; use full with a small limit on one section.",
     {
-      days: DAYS.optional().default(90).describe(DAYS_DESC),
-      market: z.string().optional().describe("Market key to scope the readout to. Omit for the worldwide/all-runs readout."),
+      days: DAYS.optional().default(90).describe("Lookback window."),
+      market: z.string().optional().describe("Configured market key. Omit for worldwide. Unknown key returns empty."),
       sections: z
         .array(z.enum(AI_VISIBILITY_SECTIONS))
         .optional()
         .default(["summary", "coverage", "outreach"])
         .describe(
-          'Which slices to include. Default ["summary", "coverage", "outreach"] — add "leaderboard"/"competitors"/"channels"/"runs"/"confidence" as needed. The response echoes `availableSections`.'
+          "summary = blended coverage, latest run; coverage = by topic; outreach = targets; leaderboard = citations; competitors = footprints and brand matrix; channels = channel/domain mix, trend; runs = history; confidence = per topic."
         ),
       limit: z
         .number()
@@ -151,7 +137,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
         .optional()
         .default(12)
         .describe(
-          "Max rows per list section, including citation-like lists (default 12, max 200). Kept lower than this file's other tools by design: with the default sections and detail=\"short\", a brand with a lot of AI-visibility history can otherwise blow past the ~8,000-char BrandMind thread budget — raise it explicitly when you need more."
+          "Max rows in every list, including citations. Each capped list reports its *Total."
         ),
       detail: detailParam("short"),
       brandId: brandOpt,
@@ -172,13 +158,9 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_ai_citations ──────────────────────────────────────────────
   server.tool(
     "search_ai_citations",
-    [
-      "Bing 'AI Performance' citation readout — daily citation counts, the latest grounding-query snapshot, and the latest cited-page snapshot from an imported Bing Copilot AI Performance CSV export. Distinct from search_ai_visibility (probed Deep AI Dive/GEO engines) — this is Bing-reported citation data.",
-      "Returns an empty readout (not an error) when the brand has no Bing Webmaster connection or no AI Performance CSV has been imported yet.",
-      "`limit` (default 25, max 200) caps the daily-points and snapshot-row arrays (daily keeps the most recent points). detail: short = {query|page, citations}; medium adds intent/topic/citationSharePct for queries; full = raw rows.",
-    ].join(" "),
+    "Bing Copilot AI Performance citations: daily counts plus latest grounding-query and cited-page snapshots, from an imported Bing CSV export. Bing-reported data, unlike search_ai_visibility (probed AI engines). Empty (not an error) if no Bing Webmaster connection or no CSV imported.",
     {
-      limit: z.number().int().min(1).max(200).optional().default(25).describe("Max rows per array (default 25, max 200)."),
+      limit: z.number().int().min(1).max(200).optional().default(25).describe("Max rows per array; daily keeps the most recent."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -227,15 +209,10 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_worklist ──────────────────────────────────────────────────
   server.tool(
     "search_worklist",
-    [
-      "\"Do this next\" search/AI-visibility worklist — a ranked list of concrete SEO + GEO actions synthesized from search_performance, search_ai_visibility, and search_ai_citations (e.g. pages losing clicks, gap queries with no landing page, outreach targets a competitor owns). Mirrors the dashboard's 'Do this next' section.",
-      "Each item's `kind` is \"seo\" or \"geo\". short detail = {id, kind, title, impact, effort}; medium adds ctaLabel, deepLink, pageType, a truncated `why` sentence, and pagesCount; full = the raw item.",
-      "`limit` (default 25, max 200) caps how many items are returned.",
-      "Feed gaps this surfaces into `seo_create_custom_brief` or `seo_generate_side_page` to close them.",
-    ].join(" "),
+    "Ranked 'do this next' SEO and GEO actions, synthesized from search_performance, search_ai_visibility and search_ai_citations (e.g. pages losing clicks, gap queries with no page, outreach targets). Item kind is seo or geo. Close gaps with seo_create_custom_brief or seo_generate_side_page.",
     {
-      days: DAYS.optional().default(90).describe(DAYS_DESC),
-      limit: z.number().int().min(1).max(200).optional().default(25).describe("Max items to return (default 25, max 200)."),
+      days: DAYS.optional().default(90).describe("Lookback days."),
+      limit: z.number().int().min(1).max(200).optional().default(25),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -268,18 +245,12 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_page_journey ──────────────────────────────────────────────
   server.tool(
     "search_page_journey",
-    [
-      "What visitors do on one page after they land (PostKing's \"After they land\" panel): how long they stay, how far down they read, which section they leave in, and which buttons they click. Returns plain-language `suggestions` first (what to change on the page), then a compact `summary` (visits, avgSeconds, readHalfwayPct, clicksPer100Visits, timeOnPagePct), per-`sections` reach and drop-off (reachedPct, leftHerePct, goneSoFarPct, clickedPer100Visits), per-`ctas` click rates, and `pages` (the other tracked pages you can inspect).",
-      "Pass `host` + `path` (as listed in `pages`) for a specific page; omit both for the most-visited page. `days` is 1-365 (default 28). Free.",
-      "Use it after a landing-page change to see whether visitors behave differently, and before editing a page to see where to focus. Pages served by PostKing are tracked automatically. If the site is hosted elsewhere and nothing is tracked yet, `install` returns the tracking snippet and a brief for whoever builds the site.",
-      "`limit` (default 15, max 50) caps the sections, ctas and pages lists.",
-      "Data comes from PostKing's own first-party page tracking (not Google Analytics). Calls the PostKing Agent API (`GET /api/agent/v1/brands/{brandId}/search-performance/page-journey`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/seo-pipeline.",
-    ].join(" "),
+    "What visitors do on one page after landing: time, scroll depth, drop-off section, clicks. Returns suggestions (what to change), summary, sections, ctas, and pages (other tracked pages). Use before editing a page or to check a change's effect. Free. First-party tracking, not Google Analytics. PostKing-served pages are tracked automatically; for externally hosted sites with no data, install returns the snippet and a brief for the site builder.",
     {
-      host: z.string().optional().describe("Host of the page, as listed in `pages`. Omit for the most-visited page."),
-      path: z.string().optional().describe('Path of the page, e.g. "/pricing". Omit for the most-visited page.'),
-      days: z.number().int().min(1).max(365).optional().default(28).describe("Lookback window in days (1-365). Default 28."),
-      limit: z.number().int().min(1).max(50).optional().default(15).describe("Max rows in each of sections, ctas and pages (default 15, max 50)."),
+      host: z.string().optional().describe("From pages. Omit host and path for the most-visited page."),
+      path: z.string().optional().describe("e.g. /pricing. Omit for the most-visited page."),
+      days: z.number().int().min(1).max(365).optional().default(28).describe("1-365, default 28."),
+      limit: z.number().int().min(1).max(50).optional().default(15).describe("Max rows per sections/ctas/pages. Default 15, max 50."),
       brandId: brandOpt,
     },
     async ({ host, path, days, limit, brandId }) => {
@@ -309,17 +280,12 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_page_performance ──────────────────────────────────────────
   server.tool(
     "search_page_performance",
-    [
-      "Search performance for ONE page URL (an article, landing page or side page): per-provider `totals` (clicks, impressions, ctr, position) from Google Search Console and Bing, the top `queries` it gets impressions for (Google Search Console only; clicks, impressions, ctr, position per query), a weekly `timeseries` ({dates, clicks, impressions, position} columnar arrays), `ga4` landing-page engagement (sessions, engagementRate, avgEngagementTime in seconds, keyEvents, aiReferralSessions), `googleAi` (this page's Google AI Overviews + AI Mode aiClicks, aiImpressions, aiCtr, classicClicks, classicImpressions and aiShare over the window; null when none; no position or queries exist for AI data), and `bingAiCitations` (Copilot citation snapshots for that page).",
-      "Pass the page's full `url`; http/https, www, trailing slash and tracking params are matched either way. Sections that are not stored for the page come back null, and `notes` says why (no connection, page not in the synced top pages, no AI-citation import). Bing grounding queries are not stored per page, so `bingAiCitations.groundingQueries` is always null; use `search_ai_citations` for site-wide ones. Reads already-synced data only. Free.",
-      "Use it before refreshing an article to see which queries it ranks for and where it sits, whether impressions are trending up or down, and whether AI assistants cite it. Use `search_performance` for site-wide numbers. `days` is 7, 28, 90, 180 or 480 (default 90); `limit` (default 50, max 1000) and `offset` (default 0) page `queries`; the response gives `queriesTotal` (real count), `offset` and `nextOffset` (null when done).",
-      "Data comes from the brand's connected Google Search Console and Bing Webmaster Tools accounts. Calls the PostKing Agent API (`GET /api/agent/v1/brands/{brandId}/search-performance/page`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/seo-pipeline.",
-    ].join(" "),
+    "Search performance for ONE page URL (article, landing or side page): Google Search Console and Bing totals, top queries (Google only), weekly timeseries, ga4 engagement, googleAi (AI Overviews/AI Mode clicks and impressions, no queries), bingAiCitations. Free, reads synced data. Null sections are explained in notes. Per-page Bing grounding queries aren't stored; use search_ai_citations for site-wide. Use before refreshing an article; for site-wide numbers use search_performance.",
     {
-      url: z.string().min(1).describe("Full URL of the page, e.g. https://example.com/blog/my-article"),
-      days: DAYS.optional().default(90).describe(DAYS_DESC),
-      limit: z.number().int().min(1).max(1000).optional().default(50).describe("Max queries returned per call, top by impressions (default 50, max 1000)."),
-      offset: z.number().int().min(0).optional().default(0).describe("Queries to skip (default 0). Pass the previous response's nextOffset for the next page."),
+      url: z.string().min(1).describe("Full page URL (www, slash, tracking params don't matter)"),
+      days: DAYS.optional().default(90).describe("Lookback days. Default 90."),
+      limit: z.number().int().min(1).max(1000).optional().default(50).describe("Max queries, by impressions. Default 50."),
+      offset: z.number().int().min(0).optional().default(0).describe("Skip queries; pass previous nextOffset."),
       brandId: brandOpt,
     },
     async ({ url, days, limit, offset, brandId }) => {
@@ -345,10 +311,7 @@ export function registerSearchPerformanceTools(server: McpServer) {
   // ── search_sources ───────────────────────────────────────────────────
   server.tool(
     "search_sources",
-    [
-      "List the brand's connected search-performance sources (Google Search Console, Bing Webmaster, Google Analytics) — id, provider, site URL, and connection status. Check this first to see whether search_performance/search_ai_citations have anything to report.",
-      "Small dataset — no pagination. detail defaults to \"full\" (the raw connection list); short = {id, provider, siteUrl, status}, medium adds authType/lastSyncedAt/lastError.",
-    ].join(" "),
+    "List the brand's connected search sources (Google Search Console, Bing Webmaster, Google Analytics) with site URL and connection status. Check first to see whether search_performance/search_ai_citations have data. detail='medium' adds authType, lastSyncedAt, lastError.",
     {
       detail: detailParam("full"),
       brandId: brandOpt,

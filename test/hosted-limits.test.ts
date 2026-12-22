@@ -104,7 +104,7 @@ test("invalid JSON is a 400 parse error, and an oversized batch is refused", asy
 // ── Session caps ────────────────────────────────────────────────────────────
 
 type S = TrackedSession & { id: string };
-const limits = { perUser: 2, global: 4, idleMs: 1000, reclaimIdleMs: 100 };
+const limits = { perUser: 2, perClient: 5, global: 4, idleMs: 1000, reclaimIdleMs: 100 };
 let seq = 0;
 const mk = (userId: string | null, lastActivity: number, inFlight = 0): S => ({ id: `s${seq++}`, userId, lastActivity, inFlight });
 

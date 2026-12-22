@@ -131,18 +131,11 @@ export function registerJobTools(server: McpServer) {
   // ── List jobs ─────────────────────────────────────────────────────────────
   server.tool(
     "list_jobs",
-    [
-      "To check a SPECIFIC operation's status, call get_job with its operationId — this list only returns the most recent ops and may omit a just-started one.",
-      "List background jobs for the active brand.",
-      "Use status='pending' to see in-flight ops, 'completed' to see finished ones.",
-      "Use get_job with an operationId to poll a specific job — most async tools return an operationId.",
-      "Supports detail param: short=id+kind+state, medium=6 key fields, full=raw.",
-    ].join(" "),
+    "List recent background jobs for the active brand; status pending = in flight. For a specific operation use get_job with its operationId: this list may omit a just-started one. detail: short = id, kind, state; medium = 6 key fields; full = raw.",
     {
       status: z
         .enum(["pending", "running", "completed", "failed"])
-        .optional()
-        .describe("Filter by job status"),
+        .optional(),
       limit: z.number().int().min(1).max(100).optional().default(20),
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -165,17 +158,10 @@ export function registerJobTools(server: McpServer) {
   // ── List operations ───────────────────────────────────────────────────────
   server.tool(
     "list_operations",
-    [
-      "To check a SPECIFIC operation's status, call get_job with its operationId — this list only returns the most recent ops and may omit a just-started one.",
-      "List recent Operations (the newer async-op system) for the active brand.",
-      "Each operation has: id, kind, state (pending|running|completed|partially_failed|failed|cancelled), progress, result, errors.",
-      "Use get_job with an operationId to poll a specific one.",
-      "Filters: kind (e.g. seo_keyword_generate, seo_cluster_generate, lp_generate), state.",
-      "Supports detail param: short=id+kind+state, medium=adds scopeId+progress+timestamps (no result/errors), full=raw including result.",
-    ].join(" "),
+    "List recent async operations for the active brand. For one specific operation use get_job: this list holds only recent ones and may omit a just-started one. detail: short = id, kind, state; medium adds scopeId, progress, timestamps; full includes result.",
     {
-      kind: z.string().optional().describe("Filter by operation kind (e.g. seo_keyword_generate)"),
-      state: z.string().optional().describe("Filter by state: pending | running | completed | partially_failed | failed | cancelled"),
+      kind: z.string().optional().describe("e.g. seo_keyword_generate, seo_cluster_generate, lp_generate"),
+      state: z.string().optional().describe("pending | running | completed | partially_failed | failed | cancelled"),
       limit: z.number().int().min(1).max(100).optional().default(20),
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -199,26 +185,18 @@ export function registerJobTools(server: McpServer) {
   // ── Get job (generic async poller) ────────────────────────────────────────
   server.tool(
     "get_job",
-    [
-      "To check whether ONE specific operation you started is finished, pending, or failed, call this with its operationId (the `pollUrl` param accepts a bare operationId + brandId). Do NOT use list_operations to check a specific op.",
-      "Poll the status of any background Operation by its operationId or pollUrl.",
-      "Returns the Operation row: { id, kind, state (pending|running|completed|partially_failed|failed|cancelled), brandId, scopeType, scopeId, progress, result, errors, startedAt, finishedAt, createdAt, updatedAt }.",
-      "Call repeatedly until state is 'completed' or 'failed' (or 'cancelled'). When completed, the payload you want is in `result`; on failure, see `errors`.",
-      "Pass wait:true to block until the job is done (polls every 3s, capped at ~30s per call) — preferred over calling repeatedly. For longer-running jobs, call get_job again with wait:true to keep polling until it completes.",
-      "Most generate_* and vibe_edit_* tools (including seo_generate_clusters and seo_generate_keywords) return an operationId — use this to poll them.",
-      "Supports detail param: short=id+kind+state+progress, medium=adds timestamps+resultRef (key IDs from result, no full payload), full=raw including complete result JSONB.",
-    ].join(" "),
+    "Check or poll ONE background operation (from async generate_*, vibe edit, SEO tools). Use this, not list_operations. Returns state: pending|running|completed|partially_failed|failed|cancelled, plus result and errors. Prefer wait:true; if still running, call again. detail defaults to full (includes result).",
     {
       pollUrl: z
         .string()
         .describe(
-          "Full poll URL returned by an async tool, OR a bare operationId (plus brandId param). Landing-page regenerate / convert-to-sections return a pollUrl: pass that exact pollUrl (a bare operationId will not be found)."
+          "Bare operationId (with brandId) or the pollUrl returned. Landing-page regenerate / convert-to-sections: pass their exact pollUrl; a bare id is not found."
         ),
       wait: z
         .boolean()
         .optional()
         .describe(
-          "Block and poll until the job reaches a terminal state (completed/failed/partially_failed/cancelled) or the wait window elapses. Polls every 3s. Use this instead of calling get_job repeatedly yourself."
+          "Block until done or the window ends."
         ),
       maxWaitSeconds: z
         .number()
@@ -226,7 +204,7 @@ export function registerJobTools(server: McpServer) {
         .min(5)
         .max(280)
         .optional()
-        .describe(`Requested wait window in seconds, clamped to a hard cap of ${GET_JOB_MAX_WAIT_SECONDS}s (default ~${GET_JOB_MAX_WAIT_SECONDS}s) regardless of the value passed — the remote gateway kills longer-blocking calls. Only applies when wait=true. For longer operations, call get_job again with wait:true to keep polling.`),
+        .describe("With wait=true. Hard cap 30s, whatever you pass."),
       detail: detailParam("full"),
       brandId: z.string().optional().describe("Brand ID — required if pollUrl is a bare operationId"),
     },
@@ -303,9 +281,9 @@ export function registerJobTools(server: McpServer) {
   // ── Cancel job ────────────────────────────────────────────────────────────
   server.tool(
     "cancel_job",
-    "Cancel a pending or running job/operation. Flips it to `cancelled` and stops it from being polled. Note: work already in flight may still finish server-side, but its result is discarded. Already-finished jobs cannot be cancelled. Pass the operationId (from list_jobs pollUrl / get_job).",
+    "Cancel a pending or running job. Work in flight may still finish server-side, but its result is discarded. Finished jobs can't be cancelled.",
     {
-      operationId: z.string().describe("Operation ID to cancel"),
+      operationId: z.string().describe("From list_jobs (pollUrl) or get_job"),
       brandId: z.string().optional().describe("Brand ID; defaults to active brand"),
     },
     async ({ operationId, brandId }) => {

@@ -3,8 +3,7 @@ import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { detailParam, projectList, type Projector } from "../../detail.js";
-import { etaFor } from "../../etas.js";
-import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../../languages.js";
+import { SUPPORTED_LANGUAGE_CODES } from "../../languages.js";
 import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
@@ -63,18 +62,14 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── 1. Add seed keywords ──────────────────────────────────────────────────
   server.tool(
     "seo_add_seeds",
-    [
-      "Step 1 of the SEO / GEO flow. Add 3–10 seed keywords that describe what the brand wants to rank for.",
-      "After this, call seo_generate_keywords to expand them into the full keyword universe.",
-      `Multilingual brands: pass \`language\` to explicitly scope these seed keywords to one of the brand's languages (${LANGUAGE_CODE_LIST_TEXT}). Omit to use the brand's default SEO research language.`,
-    ].join(" "),
+    "SEO/GEO step 1: add 3–10 seed keywords the brand wants to rank for. Then call seo_generate_keywords to expand them.",
     {
       seeds: z.array(z.string()).min(1).describe("Seed keywords or topics"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Explicitly scope these seed keywords to one of the brand's languages (${LANGUAGE_CODE_LIST_TEXT}). Omit to use the brand's default SEO research language.`
+          "Language to scope these seeds to. Omit for the brand's default SEO research language."
         ),
       brandId: brandOpt,
     },
@@ -93,34 +88,25 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── 2. Generate keywords ──────────────────────────────────────────────────
   server.tool(
     "seo_generate_keywords",
-    [
-      "Step 2 of the SEO / GEO flow. Async — expands seed keywords into the full keyword universe.",
-      `Typically takes ${etaFor("seo_keyword_pull")}.`,
-      "Uses credits. Returns `{operationId, status}` — Poll `get_job` with the operationId until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error).",
-      "By default the server auto-derives 30-40 seed concepts from the brand's own context (products, ICP, positioning) and expands those.",
-      "Pass `seeds` to steer expansion yourself instead — e.g. to target specific topics or geographies the brand context wouldn't surface on its own (\"California\", \"Texas\", \"Nashville plumbers\"). Supplying `seeds` REPLACES the automatic brand-derived seed generation for this call — it does not add to it. 3-20 short phrases, the kind of thing someone would actually type into Google (2-4 words, no jargon).",
-      "The only other thing the agent can tweak is `autoScore` (defaults to true server-side — set false to skip volume/difficulty scoring).",
-      `Multilingual brands: pass \`language\` to scope this run to ONE of the brand's languages (${LANGUAGE_CODE_LIST_TEXT}) instead of every configured market. This is never automatic — call seo_estimate_research_cost first to see the price, then call this explicitly. Omit \`language\` for the pre-multilingual behavior (every configured market).`,
-      "After completion, call seo_categorize.",
-    ].join(" "),
+    "SEO step 2: expand seeds into the keyword universe. Async (~1-3 min), costs credits. Returns operationId; poll get_job until completed/failed. Then call seo_categorize.",
     {
       autoScore: z
         .boolean()
         .optional()
-        .describe("Whether to auto-score generated keywords (server default: true)"),
+        .describe("Score volume/difficulty. Default true."),
       seeds: z
         .array(z.string().min(1))
         .min(1)
         .max(20)
         .optional()
         .describe(
-          "Caller-supplied seed phrases that REPLACE automatic brand-derived seed generation for this call (not merged with it). Use this to target specific topics or geographies, e.g. [\"plumber near nashville\", \"emergency plumbing austin tx\"]. 3-20 short phrases people would actually type into Google — omit to let the server auto-derive seeds from brand context instead."
+          `REPLACES the auto brand-derived seeds (not added). 3-20 short search phrases, 2-4 words, e.g. ["plumber near nashville"]. Omit to auto-derive.`
         ),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Explicitly scope this research run to one of the brand's languages (${LANGUAGE_CODE_LIST_TEXT}). Omit to research every configured market. Check the cost first with seo_estimate_research_cost — this is never auto-triggered.`
+          "Research only this language; omit for every configured market. Check price first with seo_estimate_research_cost."
         ),
       brandId: brandOpt,
     },
@@ -141,15 +127,11 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Estimate per-language research cost (110-multilingual-brand) ─────────
   server.tool(
     "seo_estimate_research_cost",
-    [
-      "Read-only — no spend, no operation started. Estimates the USD cost of running seo_generate_keywords scoped to one language for this brand.",
-      "110-multilingual-brand decision 7: keyword research for a specific language is never automatic — always check this first and confirm with the user before calling seo_generate_keywords with that same `language`.",
-      "Returns pairCount (how many of the brand's configured (location, language) SEO markets share this language) and estimatedCostUsd. pairCount 0 means no market is configured for this language yet — the brand needs one added via SEO market settings before researching it.",
-    ].join(" "),
+    "Read-only, no spend. Estimate the USD cost of seo_generate_keywords for one language. Language research is never automatic: always call this and get user confirmation before calling seo_generate_keywords with the same language. Returns pairCount (configured location+language markets) and estimatedCostUsd. pairCount 0: no market for this language; add one in SEO market settings first.",
     {
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
-        .describe(`Language to estimate the cost of researching. One of: ${LANGUAGE_CODE_LIST_TEXT}.`),
+        .describe("Language to estimate."),
       brandId: brandOpt,
     },
     async ({ language, brandId }) => {
@@ -164,49 +146,40 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── list generated keywords (read-only) ───────────────────────────────────
   server.tool(
     "seo_list_keywords",
-    [
-      "List generated keywords for the brand. Useful for auditing between steps.",
-      "Returns short detail by default: {id, keyword, intent} per keyword.",
-      "Use detail=\"medium\" for the full compact summary (priority, searchVolume, difficulty, relevance, clusterId, excludedFromClustering, userTags) or detail=\"full\" for raw keyword objects.",
-      "Supports server-side filtering: source, intent, clusterId, q (substring search), hasTag, volumeMin/volumeMax, kdMin/kdMax, relevanceMin/relevanceMax, priorityMin/priorityMax, includeDeleted, excludedFromClustering.",
-      "IMPORTANT — results are language-scoped. With languageCode omitted, this returns ONLY keywords in the brand's first configured SEO market language; keywords researched in another language are silently excluded, not deleted.",
-      "If total is 0, check the response's languageCode and otherLanguages fields before concluding data is missing — pass languageCode=\"all\" to see every language.",
-      "hasTag filters on userTags (OR match) — use it to find geo-tagged keywords after seo_tag_geography, e.g. hasTag=\"geo:us-mn\" or hasTag=\"geo:us-mn,geo:us-tx\" for multiple regions.",
-      "Use cursor (from a previous call's response) to page through results beyond limit.",
-    ].join(" "),
+    "List generated keywords. short detail = {id, keyword, intent}; medium adds priority, volume, difficulty, relevance, clusterId, tags. Language-scoped: without languageCode only the brand's first SEO market language is returned. If total is 0, check languageCode/otherLanguages in the response or pass 'all' before concluding there's no data. Page with cursor.",
     {
       limit: z.number().int().min(1).max(500).optional().default(100),
-      cursor: z.string().optional().describe("Pagination cursor from a previous seo_list_keywords call"),
-      source: z.string().optional().describe("CSV of keyword sources to filter by (e.g. \"seed,expanded\")"),
+      cursor: z.string().optional().describe("Cursor from previous call"),
+      source: z.string().optional().describe("CSV, e.g. 'seed,expanded'"),
       intent: z
         .string()
         .optional()
-        .describe("CSV of search-intent labels to filter by (informational, commercial, navigational, transactional)"),
+        .describe("CSV: informational, commercial, navigational, transactional"),
       clusterId: z
         .string()
         .optional()
-        .describe("Filter by cluster ID, or \"none\" for unclustered, or \"any\" for any clustered keyword"),
-      q: z.string().optional().describe("Substring search over the keyword text"),
+        .describe("Cluster id, 'none' (unclustered) or 'any' (clustered)"),
+      q: z.string().optional().describe("Substring of keyword text"),
       hasTag: z
         .string()
         .optional()
-        .describe("CSV of userTags to filter by (OR match), e.g. \"geo:us-mn\" or \"geo:us-mn,geo:us-tx\""),
-      volumeMin: z.number().int().min(0).optional().describe("Minimum search volume (inclusive)"),
-      volumeMax: z.number().int().min(0).optional().describe("Maximum search volume (inclusive)"),
-      kdMin: z.number().int().min(0).optional().describe("Minimum keyword difficulty (inclusive)"),
-      kdMax: z.number().int().min(0).optional().describe("Maximum keyword difficulty (inclusive)"),
-      relevanceMin: z.number().min(0).max(1).optional().describe("Minimum relevance score in [0,1] (inclusive)"),
-      relevanceMax: z.number().min(0).max(1).optional().describe("Maximum relevance score in [0,1] (inclusive)"),
-      priorityMin: z.number().min(0).max(1).optional().describe("Minimum priority score in [0,1] (inclusive)"),
-      priorityMax: z.number().min(0).max(1).optional().describe("Maximum priority score in [0,1] (inclusive)"),
-      includeDeleted: z.boolean().optional().describe("Include soft-deleted keywords (default: excluded)"),
+        .describe("CSV of tags, OR match, e.g. 'geo:us-mn,geo:us-tx' (geo tags come from seo_tag_geography)"),
+      volumeMin: z.number().int().min(0).optional(),
+      volumeMax: z.number().int().min(0).optional(),
+      kdMin: z.number().int().min(0).optional().describe("Keyword difficulty"),
+      kdMax: z.number().int().min(0).optional(),
+      relevanceMin: z.number().min(0).max(1).optional().describe("0-1"),
+      relevanceMax: z.number().min(0).max(1).optional(),
+      priorityMin: z.number().min(0).max(1).optional().describe("0-1"),
+      priorityMax: z.number().min(0).max(1).optional(),
+      includeDeleted: z.boolean().optional().describe("Include deleted (default no)"),
       languageCode: z
         .string()
         .optional()
         .describe(
-          "SeoScoredKeyword language filter (DataForSEO codes: en, cs, de, fr, es, pt). Omit to use the brand's first configured SEO market language; pass \"all\" to list every language's keywords."
+          "en, cs, de, fr, es, pt, or 'all'. Omit = first SEO market language."
         ),
-      excludedFromClustering: z.boolean().optional().describe("Filter to keywords with this excludedFromClustering value"),
+      excludedFromClustering: z.boolean().optional(),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -283,32 +256,27 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Edit a keyword (housekeeping) ─────────────────────────────────────────
   server.tool(
     "seo_edit_keyword",
-    [
-      "Edit a single SeoScoredKeyword. Housekeeping op — not part of the main flow.",
-      "At least one of `intent`, `userTags`, `priority`, or `excludedFromClustering` must be supplied.",
-      "Use to override the auto-detected intent label, attach user tags, manually nudge priority (0..1), or exclude a noisy keyword from clustering.",
-      'Example: {"keywordId":"kw_123","intent":"commercial","userTags":["enterprise"]}.',
-    ].join(" "),
+    "Edit one keyword: override intent, set tags or priority, or exclude from clustering. Pass at least one of intent, userTags, priority, excludedFromClustering. Not part of the main flow.",
     {
-      keywordId: z.string().min(1).describe("Keyword ID from seo_list_keywords"),
+      keywordId: z.string().min(1).describe("From seo_list_keywords."),
       intent: z
         .enum(["informational", "commercial", "navigational", "transactional"])
         .optional()
-        .describe("Override the auto-detected search-intent label"),
+        .describe("Overrides auto-detected intent."),
       userTags: z
         .array(z.string())
         .optional()
-        .describe("Replacement array of user tags (overwrites existing tags)"),
+        .describe(`Replaces all existing tags, e.g. ["enterprise"].`),
       priority: z
         .number()
         .min(0)
         .max(1)
         .optional()
-        .describe("Manual priority override in [0,1]"),
+        .describe("Manual override."),
       excludedFromClustering: z
         .boolean()
         .optional()
-        .describe("When true, the keyword is held out of the next clustering pass"),
+        .describe("Holds keyword out of the next clustering pass."),
       brandId: brandOpt,
     },
     async ({ keywordId, intent, userTags, priority, excludedFromClustering, brandId }) => {
@@ -329,14 +297,10 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Delete a keyword (soft-delete, housekeeping) ──────────────────────────
   server.tool(
     "seo_delete_keyword",
-    [
-      "Soft-delete a single SeoScoredKeyword (sets deletedAt; the row stays in the DB but is filtered out of all queries).",
-      "Housekeeping op — not part of the main flow. Pass `confirm: true` to proceed.",
-      "Use for obvious junk keywords the auto-pipeline missed. Prefer seo_edit_keyword with excludedFromClustering=true when you only want to hold a keyword out of the next clustering pass.",
-    ].join(" "),
+    "Soft-delete one keyword, e.g. obvious junk; it disappears from all queries. Not part of the main flow. To only hold it out of the next clustering pass, use seo_edit_keyword with excludedFromClustering=true.",
     {
-      keywordId: z.string().min(1).describe("Keyword ID from seo_list_keywords"),
-      confirm: z.literal(true).describe("Must be true to confirm soft-delete"),
+      keywordId: z.string().min(1).describe("From seo_list_keywords"),
+      confirm: z.literal(true).describe("Must be true"),
       brandId: brandOpt,
     },
     async ({ keywordId, brandId }) => {
@@ -351,14 +315,10 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Bulk-delete keywords (soft-delete, housekeeping) ──────────────────────
   server.tool(
     "seo_bulk_delete_keywords",
-    [
-      "Soft-delete N SeoScoredKeyword rows in one call (sets deletedAt; rows stay in the DB but are filtered out of all queries).",
-      "Housekeeping op — not part of the main flow. Pass `confirm: true` to proceed.",
-      "Use to clear out a batch of junk/irrelevant keywords the auto-pipeline missed, e.g. after filtering seo_list_keywords by relevanceMax.",
-    ].join(" "),
+    "Soft-delete many SEO keywords at once (hidden from all queries). Housekeeping to clear junk or irrelevant ones, e.g. after filtering seo_list_keywords by relevanceMax. Requires confirm: true.",
     {
-      keywordIds: z.array(z.string().min(1)).min(1).describe("Keyword IDs from seo_list_keywords"),
-      confirm: z.literal(true).describe("Must be true to confirm bulk soft-delete"),
+      keywordIds: z.array(z.string().min(1)).min(1).describe("From seo_list_keywords."),
+      confirm: z.literal(true),
       brandId: brandOpt,
     },
     async ({ keywordIds, brandId }) => {
@@ -374,13 +334,9 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Restore soft-deleted keywords (housekeeping) ──────────────────────────
   server.tool(
     "seo_restore_keyword",
-    [
-      "Undo a soft-delete: clears deletedAt on the given SeoScoredKeyword ids so they reappear in seo_list_keywords / seo_list_keyword_ids.",
-      "Housekeeping op — not part of the main flow. Use after seo_delete_keyword or seo_bulk_delete_keywords removed something that shouldn't have been removed.",
-      "IDs that are not currently soft-deleted are silently no-ops (the response's `restored` count only reflects rows that actually changed). Find deleted ids with seo_list_keyword_ids using includeDeleted=true.",
-    ].join(" "),
+    "Undo a soft-delete from seo_delete_keyword or seo_bulk_delete_keywords. IDs not soft-deleted are silent no-ops; `restored` counts only changed rows.",
     {
-      keywordIds: z.array(z.string().min(1)).min(1).describe("Keyword IDs to restore (from seo_list_keyword_ids with includeDeleted=true)"),
+      keywordIds: z.array(z.string().min(1)).min(1).describe("From seo_list_keyword_ids with includeDeleted=true"),
       brandId: brandOpt,
     },
     async ({ keywordIds, brandId }) => {
@@ -396,33 +352,27 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Bulk-edit keywords (housekeeping) ─────────────────────────────────────
   server.tool(
     "seo_bulk_edit_keywords",
-    [
-      "Edit userTags, intent, priority, and/or excludedFromClustering across N SeoScoredKeyword rows in one call — the same values are applied to every id in `keywordIds`.",
-      "Housekeeping op — not part of the main flow. Pass `confirm: true` to proceed (this can silently overwrite tags/intent/priority for many keywords at once).",
-      "At least one of intent, userTags, priority, or excludedFromClustering must be supplied.",
-      "Typical flow: call seo_list_keyword_ids with a filter to get the target ids, then pass them here.",
-      'Example: {"keywordIds":["kw_1","kw_2"],"excludedFromClustering":true,"confirm":true}.',
-    ].join(" "),
+    `Apply the same userTags, intent, priority and/or excludedFromClustering (at least one) to many keywords. Overwrites; requires confirm: true. Get ids via seo_list_keyword_ids with a filter. Example: {"keywordIds":["kw_1"],"excludedFromClustering":true,"confirm":true}`,
     {
-      keywordIds: z.array(z.string().min(1)).min(1).describe("Keyword IDs from seo_list_keywords or seo_list_keyword_ids"),
+      keywordIds: z.array(z.string().min(1)).min(1).describe("From seo_list_keywords or seo_list_keyword_ids."),
       intent: z
         .enum(["informational", "commercial", "navigational", "transactional"])
         .optional()
-        .describe("Override the auto-detected search-intent label for all listed keywords"),
+        .describe("Override detected search intent."),
       userTags: z
         .array(z.string())
         .optional()
-        .describe("Replacement array of user tags applied to all listed keywords (overwrites existing tags)"),
+        .describe("Replaces existing tags."),
       priority: z
         .number()
         .min(0)
         .max(1)
         .optional()
-        .describe("Manual priority override in [0,1] applied to all listed keywords"),
+        .describe("0 to 1."),
       excludedFromClustering: z
         .boolean()
         .optional()
-        .describe("When true, holds all listed keywords out of the next clustering pass"),
+        .describe("true holds them out of the next clustering pass."),
       confirm: z.literal(true).describe("Must be true to confirm the bulk edit"),
       brandId: brandOpt,
     },
@@ -444,44 +394,38 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Filtered keyword-id export (housekeeping) ─────────────────────────────
   server.tool(
     "seo_list_keyword_ids",
-    [
-      "Return just the ids of every SeoScoredKeyword matching a filter — unpaginated, no keyword data attached. Housekeeping op — not part of the main flow.",
-      "Accepts the same filter set as seo_list_keywords: source, intent, clusterId, q, hasTag, volumeMin/volumeMax, kdMin/kdMax, relevanceMin/relevanceMax, priorityMin/priorityMax, includeDeleted, excludedFromClustering.",
-      "Use to select \"all keywords matching filter X\" in one call, then feed the returned ids into seo_bulk_delete_keywords or seo_bulk_edit_keywords.",
-      'Example: filter relevanceMax=0.2 to find low-relevance keywords, then bulk-delete or bulk-edit them. Or hasTag="geo:us-mn" to select every Minnesota-tagged keyword after seo_tag_geography.',
-      "Language-scoped exactly like seo_list_keywords: omitting languageCode selects only the brand's first SEO market language. This matters here — the returned ids feed seo_bulk_delete_keywords / seo_bulk_edit_keywords, and the scoping is what stops a bulk op crossing into another language's rows. Pass languageCode=\"all\" only when you deliberately want every language.",
-    ].join(" "),
+    "Ids only of ALL keywords matching a filter (unpaginated), for seo_bulk_delete_keywords / seo_bulk_edit_keywords. Same filters as seo_list_keywords. Language-scoped: without languageCode only the first SEO market language, which keeps bulk ops from touching other languages. Pass 'all' only deliberately.",
     {
-      source: z.string().optional().describe("CSV of keyword sources to filter by (e.g. \"seed,expanded\")"),
+      source: z.string().optional().describe("CSV, e.g. 'seed,expanded'"),
       intent: z
         .string()
         .optional()
-        .describe("CSV of search-intent labels to filter by (informational, commercial, navigational, transactional)"),
+        .describe("CSV: informational, commercial, navigational, transactional"),
       clusterId: z
         .string()
         .optional()
-        .describe("Filter by cluster ID, or \"none\" for unclustered, or \"any\" for any clustered keyword"),
-      q: z.string().optional().describe("Substring search over the keyword text"),
+        .describe("Cluster id, 'none' or 'any'"),
+      q: z.string().optional().describe("Substring of keyword text"),
       hasTag: z
         .string()
         .optional()
-        .describe("CSV of userTags to filter by (OR match), e.g. \"geo:us-mn\" or \"geo:us-mn,geo:us-tx\""),
-      volumeMin: z.number().int().min(0).optional().describe("Minimum search volume (inclusive)"),
-      volumeMax: z.number().int().min(0).optional().describe("Maximum search volume (inclusive)"),
-      kdMin: z.number().int().min(0).optional().describe("Minimum keyword difficulty (inclusive)"),
-      kdMax: z.number().int().min(0).optional().describe("Maximum keyword difficulty (inclusive)"),
-      relevanceMin: z.number().min(0).max(1).optional().describe("Minimum relevance score in [0,1] (inclusive)"),
-      relevanceMax: z.number().min(0).max(1).optional().describe("Maximum relevance score in [0,1] (inclusive)"),
-      priorityMin: z.number().min(0).max(1).optional().describe("Minimum priority score in [0,1] (inclusive)"),
-      priorityMax: z.number().min(0).max(1).optional().describe("Maximum priority score in [0,1] (inclusive)"),
-      includeDeleted: z.boolean().optional().describe("Include soft-deleted keywords (default: excluded)"),
+        .describe("CSV of tags, OR match, e.g. 'geo:us-mn,geo:us-tx'"),
+      volumeMin: z.number().int().min(0).optional(),
+      volumeMax: z.number().int().min(0).optional(),
+      kdMin: z.number().int().min(0).optional().describe("Keyword difficulty"),
+      kdMax: z.number().int().min(0).optional(),
+      relevanceMin: z.number().min(0).max(1).optional().describe("0-1"),
+      relevanceMax: z.number().min(0).max(1).optional(),
+      priorityMin: z.number().min(0).max(1).optional().describe("0-1"),
+      priorityMax: z.number().min(0).max(1).optional(),
+      includeDeleted: z.boolean().optional().describe("Include deleted (default no)"),
       languageCode: z
         .string()
         .optional()
         .describe(
-          "SeoScoredKeyword language filter (DataForSEO codes: en, cs, de, fr, es, pt). Omit to use the brand's first configured SEO market language; pass \"all\" to list every language's keywords."
+          "en, cs, de, fr, es, pt, or 'all'. Omit = first SEO market language."
         ),
-      excludedFromClustering: z.boolean().optional().describe("Filter to keywords with this excludedFromClustering value"),
+      excludedFromClustering: z.boolean().optional(),
       brandId: brandOpt,
     },
     async ({
@@ -539,24 +483,16 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── Geo pivot Stage 1 — tag keyword geography ─────────────────────────────
   server.tool(
     "seo_tag_geography",
-    [
-      "Geo pivot Stage 1. Async — classifies every keyword's geographic intent and writes a `geo:*` tag into userTags.",
-      "Tags: `geo:<country>-<subdivision>` (e.g. \"geo:us-mn\") for a place that resolves to one region, `geo:<country>` (e.g. \"geo:us\") for country-only intent, `geo:none` for no geographic intent, `geo:ambiguous` for a place name that maps to multiple regions with no way to resolve it.",
-      `Typically takes ${etaFor("seo_keyword_geo_tag")}. Uses credits (unless dryRun is true). Returns {operationId, status} — poll get_job with the operationId until state is completed (or failed/partially_failed/cancelled on error).`,
-      "The job result includes tagCounts (tag -> count), ambiguousKeywords (needs human review), and costUsd.",
-      "Idempotent by default: keywords that already carry any geo:* tag are skipped on a re-run — pass retag:true to force re-classification of everything.",
-      "Pass dryRun:true to get the full classification breakdown WITHOUT writing any tags — use this first to review tagCounts and ambiguousKeywords before committing.",
-      "After completion, use seo_list_keywords or seo_list_keyword_ids with hasTag=\"geo:us-mn\" (etc.) to select the tagged keywords for further action.",
-    ].join(" "),
+    `Classify every keyword's geographic intent and write a geo:* tag to userTags: geo:<country>-<subdivision> (geo:us-mn), geo:<country> (geo:us), geo:none, or geo:ambiguous (place name matches several regions). Uses credits unless dryRun. Async (~1-2 min): returns {operationId, status}; poll get_job. Result has tagCounts, ambiguousKeywords (need human review) and costUsd. Already-tagged keywords are skipped unless retag. Run with dryRun first to review. Then select tagged keywords with seo_list_keywords or seo_list_keyword_ids and hasTag="geo:us-mn".`,
     {
       dryRun: z
         .boolean()
         .optional()
-        .describe("If true, classifies and returns the breakdown but writes nothing (default: false)"),
+        .describe("Return the breakdown, write nothing. Default false."),
       retag: z
         .boolean()
         .optional()
-        .describe("If true, re-classifies every keyword even if it already carries a geo:* tag (default: false — already-tagged keywords are skipped)"),
+        .describe("Re-classify already-tagged keywords too. Default false."),
       brandId: brandOpt,
     },
     async ({ dryRun, retag, brandId }) => {
@@ -575,27 +511,20 @@ export function registerSeoKeywordTools(server: McpServer) {
   // ── 3. Categorize ─────────────────────────────────────────────────────────
   server.tool(
     "seo_categorize",
-    [
-      "Step 3 of the SEO / GEO flow. Tag keywords by search intent and/or user tags.",
-      "Pass `updates`: an array of `{keywordId, intent?, userTags?}` (intent ∈ informational | commercial | navigational | transactional).",
-      'Example: {"updates":[{"keywordId":"kw_123","intent":"commercial"}]}.',
-      "After this, call seo_generate_clusters.",
-    ].join(" "),
+    `SEO/GEO step 3: tag keywords by search intent and/or user tags, e.g. {"updates":[{"keywordId":"kw_123","intent":"commercial"}]}. Then call seo_generate_clusters.`,
     {
       updates: z
         .array(
           z.object({
-            keywordId: z.string().min(1).describe("Keyword ID from seo_list_keywords"),
+            keywordId: z.string().min(1).describe("From seo_list_keywords"),
             intent: z
               .enum(["informational", "commercial", "navigational", "transactional"])
-              .optional()
-              .describe("Search intent label"),
-            userTags: z.array(z.string()).optional().describe("Optional user-supplied tags"),
+              .optional(),
+            userTags: z.array(z.string()).optional(),
           })
         )
         .min(1)
-        .max(500)
-        .describe("Per-keyword categorization updates"),
+        .max(500),
       brandId: brandOpt,
     },
     async ({ updates, brandId }) => {

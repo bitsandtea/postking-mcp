@@ -82,13 +82,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_list ──────────────────────────────────────────────────────────
   server.tool(
     "competitor_list",
-    [
-      "List the brand's tracked competitors.",
-      "short {id,domain,analysisState}; medium adds source,creditsCharged,lastError,addedAt,lastCrawledAt,cacheSource; full = raw.",
-      "Also returns a dashboard link to the Competitors tab.",
-      "Competitors added via competitor_probe_classify (direct), SEO competitors, or cluster approval are recorded with analysisState \"pending\" and are NOT analyzed until competitor_analyze is called (50 credits each unless the free slot is unused; subscription required after that).",
-      "Rows with analysisState \"pending\" carry a `hint` — run competitor_analyze on them.",
-    ].join(" "),
+    `List the brand's tracked competitors, with a dashboard link to the Competitors tab. Competitors added via competitor_probe_classify (direct), SEO competitors or cluster approval stay analysisState "pending", unanalyzed until you call competitor_analyze (50 credits each unless the free slot is unused; subscription required after that).`,
     { detail: detailParam("short"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
@@ -123,22 +117,13 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_add ───────────────────────────────────────────────────────────
   server.tool(
     "competitor_add",
-    (() => {
-      const eta = etaFor("competitor_batch_analyze");
-      return [
-        "Async. Batch-add competitor domains (1–20) to the brand.",
-        "Returns { operationId, status } — poll get_job until state=completed.",
-        "Each domain triggers crawl + profile analysis.",
-        "Rows added by other paths (probe-classify, SEO competitors, cluster approval) stay analysisState \"pending\" until competitor_analyze; 50 credits each unless the free slot is unused, subscription required after that.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    `Add competitor domains to the brand; each is crawled and profile-analyzed. Async (about 2-5 min): returns operationId, poll get_job until state=completed. Competitors added other ways (probe-classify, SEO competitors, cluster approval) stay analysisState "pending" until competitor_analyze; 50 credits each unless the free slot is unused, subscription required after that.`,
     {
       domains: z
         .array(z.string().min(1))
         .min(1)
         .max(20)
-        .describe("One to twenty competitor domains to add (e.g. ['acme.com', 'rival.io'])."),
+        .describe("e.g. ['acme.com', 'rival.io']"),
       brandId: brandOpt,
     },
     async ({ domains, brandId }) => {
@@ -199,22 +184,13 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_analyze ───────────────────────────────────────────────────────
   server.tool(
     "competitor_analyze",
-    (() => {
-      const eta = etaFor("competitor_batch_analyze");
-      return [
-        "Async. Trigger analysis for existing BrandCompetitor rows that are pending or failed.",
-        "Use competitor_add to create new rows; use this to retry failed ones.",
-        "Rows added via probe-classify, SEO competitors, or cluster approval are \"pending\" and NOT analyzed until this is called: 50 credits each unless the free slot is unused; subscription required after that.",
-        "Returns { operationId, status } — poll get_job until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Analyze (or retry) competitor rows that are pending or failed; create rows with competitor_add. Rows added via probe-classify, SEO competitors or cluster approval are pending and NOT analyzed until this is called. Costs 50 credits each unless the free slot is unused; after that a subscription is required. Async: returns { operationId, status }; poll get_job until state=completed (~2–5 min).",
     {
       brandCompetitorIds: z
         .array(z.string().min(1))
         .min(1)
         .max(20)
-        .describe("IDs of existing BrandCompetitor rows to (re-)analyze (1–20)."),
+        .describe("BrandCompetitor row ids."),
       brandId: brandOpt,
     },
     async ({ brandCompetitorIds, brandId }) => {
@@ -230,14 +206,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_refresh ───────────────────────────────────────────────────────
   server.tool(
     "competitor_refresh",
-    (() => {
-      const eta = etaFor("competitor_refresh_all");
-      return [
-        "Async. Refresh all active competitors for the brand (re-crawl + re-profile).",
-        "Returns { operationId, status } — poll get_job until state=completed.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Re-crawl and re-profile all active competitors. Async: returns operationId; poll get_job until state=completed (~2-5 min).",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -252,11 +221,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_get_comparison ────────────────────────────────────────────────
   server.tool(
     "competitor_get_comparison",
-    [
-      "Get the brand's head-to-head competitive comparison.",
-      "short {id,status,generatedAt,competitorCount}; medium adds summary+strengths+weaknesses; full = raw.",
-      "Returns null when no comparison has been generated yet — use competitor_recompute_comparison to generate.",
-    ].join(" "),
+    "Get the brand's head-to-head competitor comparison. Returns null if none yet; generate with competitor_recompute_comparison. detail=medium gives summary, strengths, weaknesses.",
     { detail: detailParam("full"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
@@ -281,10 +246,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_recompute_comparison ──────────────────────────────────────────
   server.tool(
     "competitor_recompute_comparison",
-    [
-      "Trigger a fresh head-to-head comparison recompute.",
-      "Use after adding or re-analyzing competitors to get an up-to-date comparison.",
-    ].join(" "),
+    "Recompute the head-to-head comparison, e.g. after adding or re-analyzing competitors.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -299,11 +261,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_get_overview ──────────────────────────────────────────────────
   server.tool(
     "competitor_get_overview",
-    [
-      "Get the brand's competitive landscape overview.",
-      "short {id,status,generatedAt}; medium adds summary excerpt; full = raw.",
-      "Returns null when no overview exists — use competitor_generate_overview to create one.",
-    ].join(" "),
+    "Get the brand's competitive landscape overview. Returns null if none exists; create one with competitor_generate_overview.",
     { detail: detailParam("full"), brandId: brandOpt },
     async ({ detail, brandId }) => {
       const id = requireBrandId(brandId);
@@ -352,10 +310,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_comparison_sources ────────────────────────────────────────────
   server.tool(
     "competitor_comparison_sources",
-    [
-      "List the data sources used to build the brand's competitive comparison.",
-      "Returns raw source records (URLs, snippets, timestamps) — useful for auditing comparison accuracy.",
-    ].join(" "),
+    "List raw source records (URLs, snippets, timestamps) behind the competitive comparison, to audit its accuracy.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -369,12 +324,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_probe ─────────────────────────────────────────────────────────
   server.tool(
     "competitor_probe",
-    [
-      "Start a competitor discovery probe.",
-      "PostKing crawls the web to find rival domains automatically.",
-      "Returns { started: true } when kicked off, or { alreadyRan, status } when a probe result already exists.",
-      "Poll competitor_probe_status to check readiness, then use competitor_probe_classify to accept/reject candidates.",
-    ].join(" "),
+    "Start automatic competitor discovery by web crawl. Returns { started: true }, or { alreadyRan, status } if a result exists. Poll competitor_probe_status, then accept/reject candidates with competitor_probe_classify.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -389,11 +339,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_probe_status ──────────────────────────────────────────────────
   server.tool(
     "competitor_probe_status",
-    [
-      "Check the status of the competitor discovery probe.",
-      "Returns { status, candidates? } — status is one of: pending | running | completed | failed.",
-      "When completed, candidates contains the discovered domains ready for classification.",
-    ].join(" "),
+    "Status of the competitor discovery probe: pending | running | completed | failed. When completed, returns candidates (domains) ready for classification.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -407,23 +353,18 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_probe_classify ────────────────────────────────────────────────
   server.tool(
     "competitor_probe_classify",
-    [
-      "Classify a discovered (or manually added) competitor candidate.",
-      "'direct' seeds a BrandCompetitor row with analysisState \"pending\" — it is NOT analyzed until competitor_analyze is called (50 credits each unless the free slot is unused; subscription required after that); 'similar' and 'not_relevant' update the probe JSON only.",
-      "Call once per domain. Probe must be in completed state first.",
-      "Returns { candidates } — the updated full candidate list.",
-    ].join(" "),
+    "Classify a discovered or manually added competitor candidate, one domain per call. Probe must be completed first. direct adds a tracked competitor as pending: not analyzed until competitor_analyze (50 credits each unless the free slot is unused; subscription required after that). similar / not_relevant only update the probe. Returns the full candidates list.",
     {
-      domain: z.string().min(1).describe("The competitor domain to classify (e.g. 'rival.io')."),
+      domain: z.string().min(1).describe("e.g. 'rival.io'"),
       classification: z
         .enum(["direct", "similar", "not_relevant"])
         .describe(
-          "'direct' = head-to-head competitor (adds to tracked list); 'similar' = adjacent market; 'not_relevant' = not a competitor."
+          "direct = head-to-head; similar = adjacent market; not_relevant = not a competitor."
         ),
       name: z
         .string()
         .optional()
-        .describe("Optional human-readable name for the competitor (used when adding manually)."),
+        .describe("Readable name, for manual adds."),
       brandId: brandOpt,
     },
     async ({ domain, classification, name, brandId }) => {

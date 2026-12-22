@@ -12,6 +12,7 @@
  * Override with POSTKING_MCP_MAX_BODY_BYTES.
  */
 import type http from "node:http";
+import type { BodyLease } from "./bodyBudget.js";
 
 export const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024;
 /** JSON-RPC batches are not used by MCP clients in practice; cap them anyway. */
@@ -58,10 +59,16 @@ export function assertBatchSize(parsed: unknown): void {
  * overflow the stream is paused (not drained) and a 413 BodyError is thrown;
  * the caller answers, closes the connection, and drops the socket.
  */
-export function readJsonBody(req: http.IncomingMessage, limit = maxBodyBytes()): Promise<unknown> {
+export function readJsonBody(
+  req: http.IncomingMessage,
+  limit = maxBodyBytes(),
+  lease?: BodyLease
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     try {
       assertContentLength(req, limit);
+      // A declared size is charged before a byte is read.
+      lease?.grow(Number(req.headers["content-length"] ?? 0));
     } catch (err) {
       reject(err);
       return;
@@ -88,6 +95,12 @@ export function readJsonBody(req: http.IncomingMessage, limit = maxBodyBytes()):
       total += buf.length;
       if (total > limit) {
         fail(tooLarge(limit));
+        return;
+      }
+      try {
+        lease?.grow(total);
+      } catch (err) {
+        fail(err as Error);
         return;
       }
       chunks.push(buf);
@@ -125,6 +138,7 @@ export function sendBodyError(res: http.ServerResponse, req: http.IncomingMessag
     "content-type": "application/json",
     "access-control-allow-origin": "*",
     connection: "close",
+    ...(err.status === 429 || err.status === 503 ? { "retry-after": "5" } : {}),
   });
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: err.rpcCode, message: err.message }, id: null }));
   // Stop an oversized upload instead of letting the client keep sending.

@@ -10,13 +10,13 @@ export function registerEditorTools(server: McpServer) {
     "rewrite_text",
     "Rewrite text using a voice profile or general writing rules.",
     {
-      text: z.string().describe("Text to rewrite"),
-      voice: z.string().optional().describe("Voice profile ID to apply"),
+      text: z.string(),
+      voice: z.string().optional().describe("Voice profile ID"),
       platform: z
         .string()
         .optional()
-        .describe("Platform context: x | linkedin | instagram | threads | facebook"),
-      language: languageParam("Rewrites into this language; omit to keep the brand's configured content language."),
+        .describe("x | linkedin | instagram | threads | facebook"),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ text, voice, platform, language, brandId }) => {
@@ -36,19 +36,19 @@ export function registerEditorTools(server: McpServer) {
 
   server.tool(
     "humanize_text",
-    "Costs credits: 3 (up to 300 words), 8 (up to 1,500), 20 (up to 4,000), 35 (longer), plus 5 with a shallow voice or the same length price again with a deep voice. De-slop pass: replaces stock LLM phrasing — filler, hedges, canned transitions — with plainer, more specific prose, optionally tuned to a platform. A writing-quality tool: it does not change the fact that the text was AI-generated and must not be used to conceal AI authorship where disclosure is required.",
+    "Rewrites text to remove stock LLM phrasing (filler, hedges, canned transitions), optionally tuned to a platform. Does not make AI text non-AI; must not be used to hide AI authorship where disclosure is required. Credits: 3 (up to 300 words), 8 (up to 1,500), 20 (up to 4,000), 35 (longer); shallow voice +5, deep voice adds the length price again.",
     {
       text: z.string().describe("Text to humanize"),
       platform: z
         .string()
         .optional()
-        .describe("Platform context: x | linkedin | instagram | threads | facebook"),
-      language: languageParam("Which language the text is treated as (and rewritten in); omit to use the brand's configured content language."),
+        .describe("x | linkedin | instagram | threads | facebook"),
+      language: languageParam("Language of the text and output. Omit for the brand's language (don't pass 'en' to mean unspecified)."),
       voiceProfileId: z
         .string()
         .optional()
-        .describe("Optional voice to rewrite in (see list_voices). Must be the brand's own voice or a public one; costs extra credits."),
-      bert: z.number().int().min(0).max(1).optional().describe("1 = also run the word-swap pass (no extra charge)."),
+        .describe("From list_voices; brand's own or public. Extra credits."),
+      bert: z.number().int().min(0).max(1).optional().describe("1 = also run word-swap pass (free)."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ text, platform, language, voiceProfileId, bert, brandId }) => {
@@ -62,9 +62,9 @@ export function registerEditorTools(server: McpServer) {
 
   server.tool(
     "check_ai_content",
-    "Diagnostic: scores how generic/templated a piece of text reads and returns an analysis of which passages feel machine-written. Use it to find weak writing for a human to revise — not as a target to optimise against by re-running humanize_text until the score drops.",
+    "Score how generic or machine-written a text reads and flag the weak passages. Use it to find writing for a human to revise. Don't re-run humanize_text just to lower the score.",
     {
-      text: z.string().describe("Text to check"),
+      text: z.string(),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ text, brandId }) => {

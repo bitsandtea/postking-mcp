@@ -39,18 +39,18 @@ type CtaAnchor = { type: "end" } | { type: "after_h2"; index: number };
  */
 export const blogCtaEntryShape = z
   .object({
-    id: z.string().min(1).describe("Client-generatable, cuid-ish. Stable identity across edits/reorders — reuse the existing id when editing, invent a new one only for a brand-new CTA."),
+    id: z.string().min(1).describe("Stable id: reuse when editing, invent only for a new CTA."),
     anchor: ctaAnchorShape,
-    sidePageId: z.string().optional().describe("Existing side page id this CTA links to (from list_side_pages), when the target is a PostKing side page."),
+    sidePageId: z.string().optional().describe("From list_side_pages."),
     slug: z.string().optional(),
-    ctaHref: z.string().describe("CTA link target URL."),
-    header: z.string().describe("CTA block headline."),
-    ctaText: z.string().describe("CTA block body copy."),
-    ctaButtonText: z.string().describe("CTA button text."),
+    ctaHref: z.string().describe("Link URL."),
+    header: z.string().describe("Headline."),
+    ctaText: z.string().describe("Body copy."),
+    ctaButtonText: z.string().describe("Button text."),
     ctaSource: z.enum(["generated", "side-page-match", "agent-edit", "user-edit", "pool"]),
-    destinationId: z.string().optional().describe("Set when this CTA was drawn from the publication's manual CTA destination pool (Blog.ctaDestinations) — the CtaDestination.id it came from. Preserve it when patching a pool CTA you didn't retarget."),
-    style: z.enum(CTA_STYLES).optional().describe("Visual treatment. Absent defaults to \"strong\"."),
-    rel: ctaRelParam.optional(),
+    destinationId: z.string().optional().describe("Id from the publication's ctaDestinations pool. Keep it unless you retarget the CTA."),
+    style: z.enum(CTA_STYLES).optional().describe("Default strong."),
+    rel: ctaRelParam.optional().describe("[] clears."),
   })
   .strict();
 
@@ -140,13 +140,9 @@ export function registerBlogCtaTools(server: McpServer) {
   // ── List CTAs ──────────────────────────────────────────────────────────────
   server.tool(
     "blog_cta_list",
-    [
-      "List every CTA on a blog article individually, each with its raw `anchor` object — the per-CTA counterpart to get_blog_article's ctas[] projection.",
-      "Use this to find the exact ctaId to pass to blog_cta_update/blog_cta_delete, or to see which anchor slots (the single `end` slot, and which `after_h2` indices) are already taken before calling blog_cta_add.",
-      "`sectionCount` is an approximate `<h2>` count in the article body — a hint, not authoritative; verify against get_blog_article's content for an article with unusual nesting.",
-    ].join(" "),
+    "List each CTA on a blog article with its raw anchor object. Use to get ctaId for blog_cta_update/blog_cta_delete, or to see which anchor slots (single `end` slot, `after_h2` indices) are taken before blog_cta_add. sectionCount is only an approximate <h2> count; verify against get_blog_article content if nesting is unusual.",
     {
-      articleId: z.string().describe("Blog article ID"),
+      articleId: z.string(),
       brandId: brandOpt,
     },
     async ({ articleId, brandId }) => {
@@ -166,25 +162,19 @@ export function registerBlogCtaTools(server: McpServer) {
   // ── Update one CTA ─────────────────────────────────────────────────────────
   server.tool(
     "blog_cta_update",
-    [
-      "Edit ONE CTA on a blog article by its ctaId, leaving every other CTA on the article untouched — the per-CTA counterpart to update_blog_article's `cta` field, which only ever edits the end-anchored (or last) CTA.",
-      "Pass only the fields you want to change; omitted fields keep their current value. Changing `anchor` is validated against the article's OTHER CTAs first (at most one `end` anchor, unique `after_h2` indices) and fails with a clear error before any write.",
-      "Passing `url` or `sidePageId` clears this CTA's `destinationId` (it can no longer be attributed to the publication's manual CTA pool once retargeted).",
-      "Returns the article's full resulting ctas[] so you can confirm the edit alongside every other CTA's state.",
-      "Calls the PostKing Agent API (`GET then PATCH /api/agent/v1/brands/{brandId}/blogs/{articleId}`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/publications-and-articles.",
-    ].join(" "),
+    "Edit one CTA on a blog article by ctaId; other CTAs untouched (update_blog_article's cta only edits the end or last CTA). Omitted fields are kept. Max one end anchor and one CTA per after_h2 index. Changing url or sidePageId clears the CTA's destinationId (drops manual CTA pool attribution). Returns all ctas[].",
     {
-      articleId: z.string().describe("Blog article ID"),
-      ctaId: z.string().describe("CTA id to edit (from blog_cta_list or get_blog_article's ctas[])"),
-      url: z.string().optional().describe("CTA link target URL."),
-      label: z.string().optional().describe("CTA button text."),
-      headline: z.string().optional().describe("CTA block headline."),
-      body: z.string().optional().describe("CTA block body copy."),
-      style: z.enum(CTA_STYLES).optional().describe("Visual treatment: \"strong\" (card) or \"light\" (compact, blends into the article flow)."),
-      anchor: ctaAnchorShape.optional().describe("Move this CTA to a different anchor: { type: \"end\" } or { type: \"after_h2\", index: N } (0-based, over top-level <h2> headings). Rejected if it collides with another CTA already on this article."),
-      sidePageId: z.string().optional().describe("Re-link this CTA to a different existing side page by id (from list_side_pages)."),
-      slug: z.string().optional().describe("Side page slug to pair with sidePageId (cosmetic/back-compat mirror; ctaHref/url is the field that actually resolves the link)."),
-      rel: ctaRelParam.optional().describe("rel tokens for this CTA's link: nofollow/sponsored/ugc (e.g. [\"sponsored\"] for paid placements). [] clears."),
+      articleId: z.string(),
+      ctaId: z.string().describe("From blog_cta_list or get_blog_article ctas[]."),
+      url: z.string().optional().describe("Link target."),
+      label: z.string().optional().describe("Button text."),
+      headline: z.string().optional(),
+      body: z.string().optional(),
+      style: z.enum(CTA_STYLES).optional().describe("strong = card; light = compact inline."),
+      anchor: ctaAnchorShape.optional().describe("after_h2 index is 0-based over top-level <h2>s."),
+      sidePageId: z.string().optional().describe("From list_side_pages."),
+      slug: z.string().optional().describe("Side page slug to pair with sidePageId; url is what resolves the link."),
+      rel: ctaRelParam.optional().describe(`e.g. ["sponsored"] for paid placements. [] clears.`),
       brandId: brandOpt,
     },
     async ({ articleId, ctaId, url, label, headline, body, style, anchor, sidePageId, slug, rel, brandId }) => {
@@ -265,23 +255,18 @@ export function registerBlogCtaTools(server: McpServer) {
   // ── Add a CTA ──────────────────────────────────────────────────────────────
   server.tool(
     "blog_cta_add",
-    [
-      "Append a NEW CTA to a blog article, leaving every existing CTA untouched.",
-      "Anchor defaults to { type: \"end\" } (the article's end-of-content CTA) if omitted. The anchor is validated against the article's EXISTING CTAs before writing — at most one `end` anchor per article, and each `after_h2` index may host only one CTA — so a colliding anchor fails immediately with a clear error instead of a server 400.",
-      "Returns the new CTA's id plus the article's full resulting ctas[].",
-      "Calls the PostKing Agent API (`GET then PATCH /api/agent/v1/brands/{brandId}/blogs/{articleId}`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/publications-and-articles.",
-    ].join(" "),
+    "Append a new CTA to a blog article; existing CTAs untouched. Max one end anchor and one CTA per after_h2 index, else it fails. Returns the new CTA id and all ctas[].",
     {
-      articleId: z.string().describe("Blog article ID"),
-      url: z.string().min(1).describe("CTA link target URL."),
-      label: z.string().min(1).describe("CTA button text."),
-      headline: z.string().min(1).describe("CTA block headline."),
-      body: z.string().min(1).describe("CTA block body copy."),
-      anchor: ctaAnchorShape.default({ type: "end" }).describe("Where this CTA renders: { type: \"end\" } (default) or { type: \"after_h2\", index: N } (0-based, over top-level <h2> headings)."),
-      style: z.enum(CTA_STYLES).optional().describe("Visual treatment: \"strong\" (card, default) or \"light\" (compact, blends into the article flow)."),
-      sidePageId: z.string().optional().describe("Existing side page id this CTA links to (from list_side_pages), when the target is a PostKing side page."),
-      slug: z.string().optional().describe("Side page slug to pair with sidePageId (cosmetic/back-compat mirror; url is the field that actually resolves the link)."),
-      rel: ctaRelParam.optional().describe("rel tokens for this CTA's link: nofollow/sponsored/ugc (e.g. [\"sponsored\"] for paid placements)."),
+      articleId: z.string(),
+      url: z.string().min(1).describe("Link target."),
+      label: z.string().min(1).describe("Button text."),
+      headline: z.string().min(1),
+      body: z.string().min(1),
+      anchor: ctaAnchorShape.default({ type: "end" }).describe("after_h2 index is 0-based over top-level <h2>s."),
+      style: z.enum(CTA_STYLES).optional().describe("strong = card (default); light = compact inline."),
+      sidePageId: z.string().optional().describe("From list_side_pages, when linking to a PostKing side page."),
+      slug: z.string().optional().describe("Side page slug to pair with sidePageId; url is what resolves the link."),
+      rel: ctaRelParam.optional().describe(`e.g. ["sponsored"] for paid placements.`),
       brandId: brandOpt,
     },
     async ({ articleId, url, label, headline, body, anchor, style, sidePageId, slug, rel, brandId }) => {
@@ -328,10 +313,10 @@ export function registerBlogCtaTools(server: McpServer) {
   // ── Delete one CTA ─────────────────────────────────────────────────────────
   server.tool(
     "blog_cta_delete",
-    "Remove ONE CTA from a blog article by its ctaId, leaving every other CTA untouched. Removing the article's last remaining CTA sends an empty ctas[] (the server's documented way to clear all CTAs), not a legacy sidePageInfo write. Returns the article's full resulting ctas[].",
+    "Remove ONE CTA from a blog article; others are untouched. Removing the last one clears all CTAs. Returns the resulting ctas[].",
     {
-      articleId: z.string().describe("Blog article ID"),
-      ctaId: z.string().describe("CTA id to remove (from blog_cta_list or get_blog_article's ctas[])"),
+      articleId: z.string(),
+      ctaId: z.string().describe("From blog_cta_list or get_blog_article ctas[]"),
       brandId: brandOpt,
     },
     async ({ articleId, ctaId, brandId }) => {

@@ -70,22 +70,17 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_list ─────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_list",
-    [
-      "List the brand's stored brand truths (atomic facts/observations used to ground generation).",
-      "short {id,name,type,pinned,deletedAt}; medium adds personaScope+tags+summary+timestamps; full = raw.",
-      "Filter by type, personaScope, tags (array or comma-separated), or a free-text query.",
-      "By default, soft-deleted truths (brand_truth_delete) are excluded. Pass includeDeleted: true to see them too — each returned row's `deletedAt` tells live rows (null) from trashed ones (a timestamp) apart. Restore a trashed one with brand_truth_restore.",
-    ].join(" "),
+    "List the brand's brand truths (atomic facts that ground generation). Soft-deleted ones (brand_truth_delete) are hidden unless includeDeleted; restore with brand_truth_restore.",
     {
-      type: z.enum(TRUTH_TYPES).optional().describe("Filter by truth type."),
-      query: z.string().optional().describe("Free-text search across truth name/content."),
-      personaScope: z.enum(PERSONA_SCOPES).optional().describe("Filter by persona scope."),
+      type: z.enum(TRUTH_TYPES).optional(),
+      query: z.string().optional().describe("Free-text search of name/content."),
+      personaScope: z.enum(PERSONA_SCOPES).optional(),
       tags: z
         .union([z.array(z.string()), z.string()])
         .optional()
-        .describe("Filter by tags. Accepts an array (['pricing','tone']) or a comma-separated string ('pricing,tone')."),
-      limit: z.number().int().min(1).max(200).optional().describe("Max number of entries to return."),
-      includeDeleted: z.boolean().optional().describe("Include soft-deleted truths (deletedAt set) alongside live ones. Defaults to false (live only)."),
+        .describe("Array or comma-separated string, e.g. 'pricing,tone'."),
+      limit: z.number().int().min(1).max(200).optional(),
+      includeDeleted: z.boolean().optional().describe("Also return soft-deleted truths (deletedAt non-null). Default false."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -130,13 +125,9 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_get ──────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_get",
-    [
-      "Fetch a single brand truth by ID.",
-      "short {id,name,type,pinned}; medium adds personaScope+tags+summary+timestamps; full = raw (includes full content).",
-      "Use detail='full' to retrieve the complete content body.",
-    ].join(" "),
+    "Fetch one brand truth by id. Full by default, including the content body.",
     {
-      id: z.string().describe("Brand truth entry ID to retrieve."),
+      id: z.string().describe("Brand truth id"),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -161,20 +152,14 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_create ─────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_create",
-    [
-      "Capture brand truths from plain natural-language text.",
-      "Describe facts/observations about the brand in ordinary prose — a sentence or short paragraph (≤8000 chars).",
-      "Do NOT pre-classify, pre-format, or guess the taxonomy: PostKing's LLM extraction pipeline reads the text and decides which atomic 'brand truths' to persist and which to skip (duplicates, too vague, or previously rejected facts).",
-      "Returns { addedCount, skippedCount, added, skipped }: 'added' are the truths that were stored; 'skipped' lists each rejected quote with a reason.",
-      "Review both — the skipped reasons tell you what didn't make it in and why.",
-    ].join(" "),
+    "Capture brand truths from plain prose describing facts about the brand. Don't pre-classify or format: the server extracts atomic truths and skips duplicates, vague or previously rejected ones. Returns { addedCount, skippedCount, added, skipped }. Review both: added is what was stored, skipped gives each rejected quote with the reason it didn't make it in.",
     {
       text: z
         .string()
         .min(1)
         .max(8000)
         .describe(
-          "Free-form natural-language description of facts/observations about the brand (≤8000 chars). Write it as plain prose — the extraction pipeline handles classification."
+          "Plain prose facts/observations."
         ),
       brandId: brandOpt,
     },
@@ -205,26 +190,18 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_update ─────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_update",
-    [
-      "Correct or pin/unpin an existing, known brand truth (by ID).",
-      "Brand truths are maintained by PostKing's OWN model, not written directly by callers — you cannot set name/description/content/type/tags/personaScope yourself.",
-      "Describe the correction in plain language via `correction` (e.g. \"the pricing is $49 not $39\", \"this only applies to the professional persona\", \"reword: say it plainer\") and PostKing's model reads the existing entry, decides whether the correction is a real, verifiable, on-topic, non-duplicate change, and rewrites exactly the fields that need to change.",
-      "The model may refuse: it returns { applied: false, reason } when the correction isn't about this entry, is speculation/marketing fluff, contradicts strong evidence, or asks to change nothing.",
-      "`pinned` is a separate, direct toggle (true/false) — it does not touch content and is never refused.",
-      "Pass at least one of `correction`/`pinned`. If both are given, the correction is applied first, then the pin toggle.",
-      "To capture a brand-new fact instead of correcting this one, use brand_truth_create.",
-    ].join(" "),
+    "Correct or pin/unpin one brand truth. You can't set its fields directly: describe the change in correction and PostKing's model rewrites the entry. It may refuse ({applied:false, reason}) if off-topic, speculative, marketing fluff, contradicted by evidence or a no-op. Pass correction and/or pinned (correction applied first). For a new fact use brand_truth_create.",
     {
-      id: z.string().describe("Brand truth entry ID to update."),
+      id: z.string().describe("Brand truth id."),
       correction: z
         .string()
         .min(1)
         .max(2000)
         .optional()
         .describe(
-          "Plain-language description of what's wrong or what should change about this ONE entry (≤2000 chars). PostKing's model reads the existing entry plus this correction and decides whether/how to rewrite it. It may refuse — check `applied` in the response; when false, `reason` explains why."
+          "Plain-language change for this entry, e.g. 'pricing is $49 not $39'."
         ),
-      pinned: z.boolean().optional().describe("Pin (true) or unpin (false) this truth. Direct toggle, independent of `correction`, never refused."),
+      pinned: z.boolean().optional().describe("Direct toggle; never refused."),
       brandId: brandOpt,
     },
     async ({ id: entryId, correction, pinned, brandId }) => {
@@ -261,13 +238,9 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_delete ─────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_delete",
-    [
-      "SOFT-delete a brand truth by ID — the row is kept (deletedAt is set) and is undoable with brand_truth_restore, it just stops showing up in brand_truth_list/brand_truth_get by default (pass includeDeleted: true to see it) and stops being used to ground generation.",
-      "This also records rejection memory: the system learns to stop re-suggesting that fact during future extractions, even while it's trashed.",
-      "Use it deliberately — deleting a truth teaches PostKing that the fact should not come back. If you got it wrong, brand_truth_restore undoes both the deletion and the rejection memory.",
-    ].join(" "),
+    "Soft-delete a brand truth: hidden from brand_truth_list/get (unless includeDeleted: true), no longer grounds generation, and PostKing stops re-suggesting that fact in later extractions. Use deliberately. brand_truth_restore undoes both.",
     {
-      id: z.string().describe("Brand truth entry ID to delete."),
+      id: z.string().describe("Brand truth entry ID"),
       brandId: brandOpt,
     },
     async ({ id: entryId, brandId }) => {
@@ -280,9 +253,9 @@ export function registerBrandTruthTools(server: McpServer) {
   // ── brand_truth_restore ────────────────────────────────────────────────────────
   server.tool(
     "brand_truth_restore",
-    "Undo a brand_truth_delete: clears the entry's deletedAt (making it live again — it reappears in default brand_truth_list/brand_truth_get results and resumes grounding generation) and clears the rejection memory that delete recorded, so the fact is no longer suppressed from future extractions.",
+    "Undo brand_truth_delete. The entry grounds generation again and is no longer suppressed from future extractions.",
     {
-      id: z.string().describe("Brand truth entry ID to restore (find trashed entries with brand_truth_list(includeDeleted: true))."),
+      id: z.string().describe("Entry id; find deleted ones with brand_truth_list(includeDeleted: true)."),
       brandId: brandOpt,
     },
     async ({ id: entryId, brandId }) => {

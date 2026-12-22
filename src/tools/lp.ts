@@ -15,7 +15,7 @@ import { api, ApiError, isNetworkError } from "../client.js";
 import { requireBrandId, getActiveBrandId } from "../state.js";
 import { detailParam, project, projectList, pick, truncate } from "../detail.js";
 import { brandDashboardUrl } from "../links.js";
-import { languageParam, SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../languages.js";
+import { languageParam, SUPPORTED_LANGUAGE_CODES } from "../languages.js";
 import { redirectNote, redirectToParam, robotsParam, withRedirectTo, warningsNote } from "../redirect-shared.js";
 import { toUrlSegment } from "../sidePageSlug.js";
 import { jsonValue, jsonObject, buildJsonValue } from "../jsonValue.js";
@@ -393,7 +393,7 @@ export function registerLpTools(server: McpServer) {
   // ── List landing pages ────────────────────────────────────────────────────
   server.tool(
     "list_landing_pages",
-    "Lists landing pages. Default detail='short' (id/slug/name/status/languageCode) — languageCode matters on a brand publishing in more than one language (see get_brand_languages), since pages in different languages are otherwise indistinguishable. Use view_landing_page for full content.",
+    "List landing pages (id, slug, name, status, languageCode). Check languageCode on multilingual brands (see get_brand_languages). Use view_landing_page for full content.",
     { brandId: brandOpt, detail: detailParam("short") },
     async ({ brandId, detail }) => {
       const id = requireBrandId(brandId);
@@ -420,19 +420,13 @@ export function registerLpTools(server: McpServer) {
   // ── Generate landing page (async) ─────────────────────────────────────────
   server.tool(
     "generate_landing_page",
-    [
-      "Create and AI-generate a new landing page for the brand.",
-      "Step 1: Creates the LP record with the given slug.",
-      "Step 2: Kicks off async AI content generation immediately.",
-      "Returns { slug, operationId, pollUrl } — poll with get_job(operationId) until state is 'completed' (or 'failed'/'partially_failed'/'cancelled' on error).",
-      "For targeted edits to an existing page, prefer vibe_edit_landing_page.",
-    ].join(" "),
+    "Create a new landing page and AI-generate its content. Async: returns { slug, operationId, pollUrl }; poll get_job(operationId) until completed, failed, partially_failed or cancelled. For targeted edits to an existing page use vibe_edit_landing_page.",
     {
-      topic: z.string().describe("Topic or product this landing page should be about"),
-      slug: z.string().optional().describe("URL slug (auto-derived from topic if omitted)"),
-      instructions: z.string().optional().describe("Detailed generation brief (audience, sections, tone, offers). Defaults to `topic` when omitted."),
-      voiceProfileId: z.string().optional().describe("Voice profile ID for writing style"),
-      language: languageParam("Also drives the slug/URL wording for the generated page."),
+      topic: z.string().describe("Topic or product of the page."),
+      slug: z.string().optional().describe("URL slug. Derived from topic if omitted."),
+      instructions: z.string().optional().describe("Generation brief (audience, sections, tone, offers). Defaults to topic."),
+      voiceProfileId: z.string().optional().describe("Voice profile for writing style"),
+      language: languageParam("Output language, also for slug/URL wording. Omit for the brand's language."),
       brandId: brandOpt,
     },
     async ({ topic, slug, instructions, voiceProfileId, language, brandId }) => {
@@ -452,36 +446,27 @@ export function registerLpTools(server: McpServer) {
   // ── Import landing page from raw HTML ─────────────────────────────────────
   server.tool(
     "import_landing_page_html",
-    [
-      "Bring-your-own-HTML: import an existing landing page from pasted HTML or a live URL. Synchronous — no polling needed.",
-      "Pass exactly one of `html` (paste the full page source) or `url` (fetch and import from a live page).",
-      "By default creates a brand-new landing page (optionally with `name`; the slug is always auto-generated). Pass `convertExistingSlug` instead to overwrite an existing landing page's content with the imported HTML.",
-      "Set `createMissingSidePages` to true to auto-create stub side pages for internal links discovered in the HTML that don't already exist.",
-      "Returns { landingPage: {id, slug}, report } where report audits the import: externalHosts (third-party domains referenced), relativeAssetPaths (local asset paths that may need re-hosting), placeholders (unresolved template tokens found), internalLinks (each { href, slug, existingSidePage }), themeExtracted (whether a theme was inferred from the HTML), truncated (whether the source HTML was cut down to fit limits), and extractability ({ verdict: 'ok'|'warn', reasons } — 'warn' means framework hydration scripts won't load post-import but static content still renders).",
-      "If the source is a client-rendered app shell whose content depends entirely on framework scripts that can't be hosted here (e.g. a bare Next.js/React app shell), the import is refused before anything is persisted — this tool returns a non-throwing result { error: 'not_extractable', message, reasons } instead. Relay the reasons to the user and suggest pasting a static/exported HTML instead, or publishing directly from their site builder.",
-      "The resulting parent is a raw-HTML page: side pages created under it become `text` pages rendered inside the imported header/footer shell. To get structured side pages instead, run convert_landing_page_to_sections. Set `config.baseUrl` to the real public domain (canonical/OG/sitemap URLs derive from it).",
-      "Example: import_landing_page_html({ url: 'https://example.com/pricing', name: 'Pricing' }).",
-    ].join(" "),
+    "Import a landing page from pasted HTML or a live URL. Synchronous. Pass exactly one of html or url. Creates a new page (slug auto-generated) unless convertExistingSlug. Returns {landingPage:{id,slug}, report} (external hosts, relative asset paths, placeholders, internal links, truncation, extractability). Client-rendered app shells return {error:'not_extractable', reasons} with nothing saved: tell the user and suggest static/exported HTML or publishing from their site builder. The result is a raw-HTML page: its side pages become text pages inside its header/footer; for structured ones run convert_landing_page_to_sections. e.g. {url:'https://example.com/pricing', name:'Pricing'}.",
     {
       brandId: brandOpt,
-      html: z.string().optional().describe("Full HTML source to import (paste mode). Provide this or `url`, not both."),
+      html: z.string().optional().describe("Full page source. This or url."),
       url: z
         .string()
         .trim()
         .min(1)
         .optional()
         .describe(
-          "Live page URL to fetch and import (URL mode). Provide this or `html`, not both. Scheme-less domains (e.g. \"example.com\") are accepted and default to https."
+          "Live page URL. This or html. Scheme defaults to https."
         ),
-      name: z.string().optional().describe("Display name for the new landing page"),
+      name: z.string().optional().describe("Display name for the new page."),
       convertExistingSlug: z
         .string()
         .optional()
-        .describe("Slug of an EXISTING landing page to overwrite with the imported HTML, instead of creating a new one"),
+        .describe("Overwrite this existing landing page instead of creating one."),
       createMissingSidePages: z
         .boolean()
         .optional()
-        .describe("Auto-create stub side pages for internal links found in the HTML that don't already exist"),
+        .describe("Create stub side pages for internal links that don't exist."),
     },
     async ({ brandId, html, url, name, convertExistingSlug, createMissingSidePages }) => {
       if (!html && !url) {
@@ -527,37 +512,29 @@ export function registerLpTools(server: McpServer) {
   // ── Import landing page from a bundle of hosted files ──────────────────────
   server.tool(
     "import_landing_page_bundle",
-    [
-      "Import a multi-file static-build bundle (entry HTML + its img/css/font/js assets) as a raw-HTML landing page, resolving every relative asset path instead of leaving them broken.",
-      "IMPORTANT: this tool does NOT accept a local folder — MCP tool arguments can't carry a directory's worth of file bytes. For a local folder on disk, tell the user to run the postking CLI's `pking lp import-bundle <folder>` command instead; that command walks the folder directly and uploads it in one request.",
-      "This tool is for files that are already hosted somewhere reachable (e.g. brand Assets you already uploaded via upload_asset, or any public URL). Pass `files` as a manifest of `{path, url}` pairs — `path` is the file's path relative to the bundle root (forward-slash, no leading slash, e.g. \"img/home-v2/a.webp\"), `url` is where to fetch its bytes from. The server fetches every URL itself, then forwards the assembled bundle to the same import endpoint the CLI uses.",
-      "Include the entry HTML file's own path/url in `files` too (e.g. {path:\"index.html\", url:...}). Pass `entryPath` if the bundle has more than one .html file and it's ambiguous which is the entry — the error result lists candidates when needed.",
-      "Refused file types (executables, shell/server scripts, archives, .wasm, secrets like .env/.git/id_rsa) fail the whole import and name the offending path. Caps: 500 files, 150MB total, 20MB per image/font/video, 2MB per CSS file.",
-      "By default creates a brand-new landing page (optionally with `name`); pass `convertExistingSlug` to overwrite an existing landing page's content with the imported bundle instead. Set `createMissingSidePages` to true to auto-create side pages from other .html files found in the bundle.",
-      "Returns the same shape as import_landing_page_html, plus report.bundle: { filesUploaded, totalBytes, entryPath, orphaned (uploaded but never referenced), skipped, sanitizedSvgs, malwareScan, sidePagesCreated }.",
-    ].join(" "),
+    "Import a static-build bundle (entry HTML plus img/css/font/js) as a raw-HTML landing page. Files must already be at fetchable URLs (e.g. uploaded via upload_asset); it does not accept a local folder. For a local folder, tell the user to run the CLI: pking lp import-bundle <folder>.\nInclude the entry HTML in files. Creates a new page unless convertExistingSlug is given (overwrites that page).\nExecutables, scripts for shell/server, archives, .wasm and secrets (.env, .git, id_rsa) fail the whole import. Limits: 500 files, 150MB total, 20MB per image/font/video, 2MB per CSS file.\nReturns the same shape as import_landing_page_html plus report.bundle.",
     {
       brandId: brandOpt,
       files: z
         .array(
           z.object({
-            path: z.string().min(1).describe("Path relative to the bundle root, forward-slash, no leading slash (e.g. \"img/home-v2/a.webp\")."),
-            url: z.string().url().describe("Publicly fetchable URL to download this file's bytes from."),
+            path: z.string().min(1).describe("Relative to bundle root, forward slashes, no leading slash, e.g. img/home/a.webp"),
+            url: z.string().url().describe("Public URL of the file."),
           })
         )
         .min(1)
         .max(500)
-        .describe("Manifest of every file in the bundle, including the entry HTML itself."),
-      entryPath: z.string().optional().describe("Explicit entry HTML path (must match one of `files`' paths) when the bundle has multiple .html files and detection would be ambiguous."),
-      name: z.string().optional().describe("Display name for the new landing page"),
+        .describe("Every file in the bundle, including the entry HTML."),
+      entryPath: z.string().optional().describe("Entry HTML path (must match a files path) if several .html files are ambiguous; the error lists candidates."),
+      name: z.string().optional().describe("Name for the new page"),
       convertExistingSlug: z
         .string()
         .optional()
-        .describe("Slug of an EXISTING landing page to overwrite with the imported bundle, instead of creating a new one"),
+        .describe("Existing page slug to overwrite instead of creating one"),
       createMissingSidePages: z
         .boolean()
         .optional()
-        .describe("Auto-create side pages from other .html files found in the bundle besides the entry"),
+        .describe("Create side pages from the other .html files"),
     },
     async ({ brandId, files, entryPath, name, convertExistingSlug, createMissingSidePages }) => {
       const id = brandId ?? getActiveBrandId() ?? undefined;
@@ -651,12 +628,9 @@ export function registerLpTools(server: McpServer) {
   // ── View landing page ─────────────────────────────────────────────────────
   server.tool(
     "view_landing_page",
-    [
-      "Fetch a landing page by slug. detail='full' (default) returns full data JSONB plus previewUrl (public GUI preview link) and webUrl (dashboard editor link); 'medium' returns summary + sectionKeys/sectionWordCounts + previewUrl + webUrl; 'short' returns id/slug/name/status. Section bodies and rendered HTML appear only at full.",
-      "Includes `distribution`: 'hosted' (default, PostKing/universal-lp serves it) 'self_hosted' (the customer runs their own renderer against the public API) or 'external' (their own site serves it) — see set_landing_page_distribution.",
-    ].join(" "),
+    "Fetch a landing page. detail defaults to full: data, previewUrl (public preview) and webUrl (dashboard editor). medium: summary, sectionKeys, word counts, both URLs. short: id, slug, name, status. Section bodies and HTML only at full. distribution: hosted (PostKing serves it), self_hosted (customer's renderer on the public API) or external (their own site); see set_landing_page_distribution.",
     {
-      slug: z.string().describe("Landing page slug"),
+      slug: z.string(),
       detail: detailParam("full"),
     },
     async ({ slug, detail }) => {
@@ -678,15 +652,12 @@ export function registerLpTools(server: McpServer) {
   // ── Edit landing page (manual patch) ─────────────────────────────────────
   server.tool(
     "edit_landing_page",
-    [
-      "Update METADATA ONLY — title, instructions and/or `robots` (index/follow; noindex also drops the LP root from the sitemap and llms.txt) — of a landing page. Does NOT touch page content.",
-      "For content changes, use set_landing_page_section (targeted field/section writes) or vibe_edit_landing_page (AI-powered edits).",
-    ].join(" "),
+    "Update landing page metadata only (title, instructions, robots), not content. For content use set_landing_page_section (targeted writes) or vibe_edit_landing_page (AI edits).",
     {
-      slug: z.string().describe("Landing page slug"),
-      title: z.string().optional().describe("New title"),
+      slug: z.string(),
+      title: z.string().optional(),
       instructions: z.string().optional().describe("Editor instructions stored for reference"),
-      robots: robotsParam.optional(),
+      robots: robotsParam.optional().describe("Meta robots. noindex also drops the page from sitemap and llms.txt."),
     },
     async ({ slug, title, instructions, robots }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}`, {
@@ -702,17 +673,12 @@ export function registerLpTools(server: McpServer) {
   // ── Regenerate landing page ───────────────────────────────────────────────
   server.tool(
     "regenerate_landing_page",
-    [
-      "Re-generate a landing page's entire content using AI (whole-page only; for targeted changes use vibe_edit_landing_page).",
-      "Kept from the current draft unless the new content sets them: config (analytics ids, custom head code, ...), site metadata, navigation, freeform HTML sections, section order/visibility, footer link columns and slot assignments (including other pages' slot maps). Generated sections are replaced.",
-      "Returns { operationId, pollUrl } — poll with get_job(pollUrl: <the returned pollUrl>), NOT the bare operationId. A run that stops updating is reported as failed after about 10 minutes; start it again. A second call while one is still running returns 409.",
-      "For targeted edits to an existing page, prefer vibe_edit_landing_page.",
-    ].join(" "),
+    "Regenerate a whole landing page's content; for targeted changes use vibe_edit_landing_page. Generated sections are replaced. Kept from the draft unless the new content sets them: config (analytics, head code), site metadata, navigation, freeform HTML sections, section order/visibility, footer link columns, slot assignments.\nAsync: poll get_job(pollUrl: <returned pollUrl>), not the bare operationId. Stalled runs fail after about 10 min; rerun. 409 if one is already running.",
     {
       slug: z.string().describe("Landing page slug"),
-      voiceProfileId: z.string().optional().describe("Voice profile ID"),
-      instructions: z.string().optional().describe("Extra guidance for the AI"),
-      language: languageParam("Regenerates the page in this language; omit to keep the page on the brand's configured content language."),
+      voiceProfileId: z.string().optional(),
+      instructions: z.string().optional().describe("Extra guidance"),
+      language: languageParam("Output language. Omit for the brand's language."),
     },
     async ({ slug, voiceProfileId, instructions, language }) => {
       const body: Record<string, unknown> = {};
@@ -727,18 +693,12 @@ export function registerLpTools(server: McpServer) {
   // ── Convert raw-HTML landing page to sections ─────────────────────────────
   server.tool(
     "convert_landing_page_to_sections",
-    [
-      "Converts an imported raw-HTML landing page (import_landing_page_html) to section-based so side pages can be structured JSON.",
-      "Keeps theme/nav/footer/domain; creates a new DRAFT version and regenerates hero/features/cta sections. The prior raw version stays restorable (restore_lp_version flips it back). The published version is NOT changed until you publish_landing_page.",
-      "Returns { operationId, pollUrl } — poll with get_job(pollUrl: <the returned pollUrl>), NOT the bare operationId, until completed, review, then publish_landing_page.",
-      "Also returns textSidePages ({slug, briefIds}): once the conversion job completes, re-run seo_generate_side_page (brief mode, existing briefIds) for each text side page — side-page generation reads the parent's DRAFT, so no publish is needed first. Publish the parent (publish_landing_page) for the side pages to appear in public exports / list_content_changes.",
-      "Errors with 409 if the page is not raw HTML.",
-    ].join(" "),
+    "Convert an imported raw-HTML landing page (import_landing_page_html) to sections, so side pages can be structured JSON. Keeps theme, nav, footer and domain; creates a new DRAFT with regenerated hero/features/cta. The raw version stays restorable (restore_lp_version) and the published page is unchanged until publish_landing_page. 409 if the page isn't raw HTML.\nAsync: returns {operationId, pollUrl, textSidePages: [{slug, briefIds}]}. Poll get_job(pollUrl: <that pollUrl>), NOT the bare operationId. When completed, review, then re-run seo_generate_side_page (brief mode, those briefIds) for each text side page (it reads the parent's draft, no publish needed), and publish_landing_page. Side pages appear in public exports and list_content_changes only after the parent is published.",
     {
-      slug: z.string().describe("Landing page slug (must be a raw-HTML page)"),
-      voiceProfileId: z.string().optional().describe("Voice profile ID"),
-      instructions: z.string().optional().describe("Extra guidance for the regeneration"),
-      language: languageParam("Regenerates the page in this language; omit to keep the page's current language."),
+      slug: z.string().describe("Slug of a raw-HTML landing page."),
+      voiceProfileId: z.string().optional(),
+      instructions: z.string().optional().describe("Extra guidance for the regeneration."),
+      language: languageParam("Language to regenerate in. Omit to keep the page's current language."),
     },
     async ({ slug, voiceProfileId, instructions, language }) => {
       const body: Record<string, unknown> = { regenerate: true };
@@ -753,39 +713,30 @@ export function registerLpTools(server: McpServer) {
   // ── Vibe edit (AI edit) ───────────────────────────────────────────────────
   server.tool(
     "vibe_edit_landing_page",
-    [
-      "Use AI to propose an edit to a landing page based on natural-language instructions. This is step 1 of a propose → review → apply flow — it does NOT change anything by itself:",
-      "1) Call this tool. Returns { operationId } — nothing is applied yet.",
-      "2) Poll get_vibe_edit_status(slug, operationId) — NOT get_job — until status is 'completed'. Vibe-edit sessions live in a separate store from the generic job/operation queue, so get_job will not find them.",
-      "3) Review the `changes` array returned by get_vibe_edit_status: field-level before/after entries, each with an `index` and a `path`.",
-      "4) Call apply_vibe_edit with all=true (accept everything) or a subset via indices/paths.",
-      "5) Call publish_landing_page to make the applied changes live.",
-      "scope='full' edits the whole page; scope='section' restricts the edit to one section — sectionId is REQUIRED when scope='section'. Example section keys: hero, features, pricing, cta, faq, howItWorks, showcase, categoryExplorer, replacesStack, comparisonMatrix, roiCalculator.",
-      "Vibe edits typically complete in 60-120 seconds but can take up to 15 minutes. The 'Calling AI service' step covers most of the runtime — seeing it repeatedly does NOT mean the operation is stuck. Keep polling get_vibe_edit_status for up to 15 minutes before treating the operation as failed; the status response includes elapsedSeconds and a progress heartbeat, and the server itself reports status 'failed' (with stalled: true) if the worker actually dies.",
-    ].join(" "),
+    "AI-propose a landing page edit from natural-language instructions. Nothing changes yet: 1) returns operationId. 2) Poll get_vibe_edit_status(slug, operationId), NOT get_job. 3) Review changes[] (index, path, before/after). 4) apply_vibe_edit with all=true or chosen indices/paths. 5) publish_landing_page to go live. Usually 60-120s, up to 15 min; repeated 'Calling AI service' is normal, keep polling until completed or failed. Uses credits.",
     {
       slug: z.string().describe("Landing page slug"),
       instructions: z
         .string()
         .optional()
-        .describe("Natural-language edit instructions, e.g. 'Make the CTA more urgent'. Required unless rerunOfSessionId is set (a re-run always repeats the original instructions)."),
+        .describe("e.g. 'Make the CTA more urgent'. Required unless rerunOfSessionId."),
       rerunOfSessionId: z
         .string()
         .optional()
         .describe(
-          "FREE re-run: the operationId of a completed edit that apply_vibe_edit rejected as stale (details.rerunOfSessionId) and was never applied. No credits are charged; the ORIGINAL instructions are repeated and any `instructions` you pass here are ignored."
+          "Free re-run: operationId of an edit apply_vibe_edit rejected as stale (never applied). Repeats original instructions; new instructions ignored."
         ),
       scope: z
         .enum(["full", "section"])
         .optional()
-        .describe("'full' edits the whole page; 'section' restricts the edit to one section (sectionId required)"),
+        .describe("'section' requires sectionId."),
       sectionId: z
         .string()
         .optional()
         .describe(
-          "REQUIRED when scope='section'. E.g. hero, features, pricing, cta, faq, howItWorks, showcase, categoryExplorer, replacesStack, comparisonMatrix, roiCalculator."
+          "Required when scope='section', e.g. hero, features, pricing, cta, faq, howItWorks, showcase, categoryExplorer, replacesStack, comparisonMatrix, roiCalculator."
         ),
-      language: languageParam("Regenerates the edited content in this language; omit to keep the page on the brand's configured content language."),
+      language: languageParam("Output language. Omit for the brand's language."),
     },
     async ({ slug, instructions, rerunOfSessionId, scope, sectionId, language }) => {
       if (scope === "section" && !sectionId) {
@@ -821,17 +772,10 @@ export function registerLpTools(server: McpServer) {
   // ── Get vibe edit status ──────────────────────────────────────────────────
   server.tool(
     "get_vibe_edit_status",
-    [
-      "Poll vibe (AI) edit session status. detail='medium' (default) is the REVIEW view: { status, progress, stale, baseVersionId, currentVersionId, changesCount, credits, changes, error, elapsedSeconds, createdAt, stalled }",
-      "where each `changes` entry is { index, path, before, after } (before/after truncated to 200 chars) — use these `index`/`path` values to select a subset in apply_vibe_edit.",
-      "'short' returns just { status, progress, error, elapsedSeconds, stalled }. 'full' returns the raw payload including the untruncated editedData.",
-      "`error` is populated when status is 'failed' and carries the failure reason — surface it to the user instead of just reporting 'failed'.",
-      "Vibe edits typically complete in 60-120 seconds but can take up to 15 minutes — do NOT treat repeated 'processing'/'Calling AI service' progress as stuck. `createdAt` is when the operation started, `elapsedSeconds` is seconds since then, and `progress.at` is a heartbeat timestamp refreshed every ≤30s by a healthy worker. Only treat the edit as dead when status is 'failed' (server-detected, including `stalled: true` when the worker died) OR elapsedSeconds exceeds 900 — keep polling otherwise.",
-      "When status is 'completed', call apply_vibe_edit next (this tool never applies anything).",
-    ].join(" "),
+    "Poll a vibe edit. Medium detail lists changes with index and path, used to select a subset in apply_vibe_edit (values truncated to 200 chars; full is untruncated). Usually 60-120s, up to 15 min; repeated processing is not stuck. Treat as dead only if status=failed or elapsedSeconds > 900. On failed, tell the user the error. On completed, call apply_vibe_edit; this tool applies nothing.",
     {
       slug: z.string().describe("Landing page slug"),
-      operationId: z.string().describe("Operation ID from vibe_edit_landing_page"),
+      operationId: z.string().describe("From vibe_edit_landing_page"),
       detail: detailParam("medium"),
     },
     async ({ slug, operationId, detail }) => {
@@ -873,25 +817,19 @@ export function registerLpTools(server: McpServer) {
   // ── Apply vibe edit ───────────────────────────────────────────────────────
   server.tool(
     "apply_vibe_edit",
-    [
-      "Applies a completed vibe edit (from vibe_edit_landing_page) to the DRAFT as ONE new version.",
-      "Pass exactly one of: all=true (accept every change), indices (subset by their `index` from get_vibe_edit_status), or paths (subset by their `path`).",
-      "This does NOT publish — call publish_landing_page next to go live. Can be undone via restore_lp_version using the returned previousVersionId.",
-      "If the edit was already applied (for example a retry after a lost response) the call succeeds with alreadyApplied:true and writes nothing. skippedChanges lists changes that were left out because the page no longer holds what the edit was made against.",
-      "If the draft has moved on since the edit was proposed (stale session), this returns a structured { error: 'stale_session', rerunAvailable, rerunOfSessionId?, ... } payload instead of applying. When rerunAvailable is true, call vibe_edit_landing_page with rerunOfSessionId (from the payload) to run it again for free; otherwise start a new edit. For section-model pages you can instead retry this call with force=true to layer the selected changes onto the current draft (raw-HTML pages cannot use force).",
-    ].join(" "),
+    "Apply a completed vibe edit to the DRAFT as one new version. Pass exactly one of all=true, indices or paths. Does NOT publish (publish_landing_page). Undo with restore_lp_version and previousVersionId. Retrying an applied edit returns alreadyApplied:true, writes nothing. skippedChanges lists changes left out. If the draft moved on, returns error 'stale_session': if rerunAvailable, call vibe_edit_landing_page with rerunOfSessionId (free), else start a new edit; section-based pages may instead retry with force=true (not raw HTML).",
     {
       slug: z.string().describe("Landing page slug"),
-      operationId: z.string().describe("Operation ID from vibe_edit_landing_page"),
-      all: z.boolean().optional().describe("Apply every proposed change"),
-      indices: z.array(z.number().int()).optional().describe("Subset of change `index` values to apply"),
-      paths: z.array(z.string()).optional().describe("Subset of change `path` values to apply"),
+      operationId: z.string().describe("From vibe_edit_landing_page"),
+      all: z.boolean().optional().describe("Apply all changes"),
+      indices: z.array(z.number().int()).optional().describe("Change index values from get_vibe_edit_status"),
+      paths: z.array(z.string()).optional().describe("Change path values from get_vibe_edit_status"),
       force: z
         .boolean()
         .optional()
-        .describe("Apply even if the draft has moved on since the edit was proposed (stale session)"),
-      name: z.string().optional().describe("Name for the new version"),
-      description: z.string().optional().describe("Description for the new version"),
+        .describe("Layer changes onto a moved-on draft (section pages only)"),
+      name: z.string().optional().describe("New version name"),
+      description: z.string().optional().describe("New version description"),
     },
     async ({ slug, operationId, all, indices, paths, force, name, description }) => {
       const selectorFlags = [
@@ -952,49 +890,36 @@ export function registerLpTools(server: McpServer) {
   // ── Set landing page section (structured manual edit) ─────────────────────
   server.tool(
     "set_landing_page_section",
-    [
-      "Set one field on a landing page section (dot-paths in `field` supported, e.g. 'plans.0.ctaUrl'), or replace a whole section with replaceSection=true.",
-      "Pass the bare content-section key (e.g. 'hero', 'features', 'pricing') — the server maps it into the page's content tree. Top-level roots like slotMap, config, navigation, siteMetadata are also accepted as-is.",
-      "Each call creates a new draft version — for many related changes across a page, prefer vibe_edit_landing_page instead.",
-      "Example: section='hero', field='title.prefix', value='New headline' (hero.title is an object {prefix, suffix}; writing a plain string to 'title' is rejected). A value that does not match the section's shape is rejected with the expected shape and nothing is saved.",
-      "Writing to a list field (e.g. field='items') REPLACES the whole list; to change one item use an index path like 'items.2.answer' (an index past the end of the list is rejected; use the next free index to add one).",
-      "Every call saves one new draft version.",
-      "Footer link scope (section='footer', field='linkScope', value='all'|'related'): the LP-wide default for how the automatic footer columns (source:'auto', autoType side_pages/comparison_pages/blogs) are filled on its SIDE PAGES. 'all' (default) = same lists everywhere; 'related' = each side page's footer lists only the side pages and articles connected to it (same keyword cluster + internal-link graph, max 6 each; falls back to the full lists when a page has no connections yet). The main landing page footer is unaffected. Override per page with set_side_page_section({sectionId:'footer', fields:{linkScope:...}}).",
-      "Pass `baseVersionId` (the page's `currentVersionId`, from view_landing_page/view_lp_draft) to opt into a staleness check: if the live version has moved on since you read it, the server rejects with a 409 instead of silently layering your change onto whatever is live now. Omit it to keep the default last-write-wins behavior. On a 409, re-fetch the page to see what changed and re-apply your edit against the new draft.",
-      "Pricing plans (section='pricing', plans[]): `cta` is the button LABEL (e.g. 'Start Free Trial'), never a URL; the link goes in `url` (or `urls.monthly`/`urls.annual`, `annualUrl`). Optional `hidePrice` (boolean, default false) hides the price numeral, period and billing note for that plan (keep price: 0); `priceLabel` (e.g. 'Custom') is shown instead when hidePrice is true. A contactSales plan with price 0 and no hidePrice is also treated as hidden.",
-      "Navigation menu (section='navigation', field='menuItems', value=[...]): items are { id, title, path, newTab }. A dropdown is an item with `children` (max 8): [{ id, title, path, newTab, description? (max 80 chars) }]. A parent with children may omit `path` (it then only opens the dropdown). Level-2 links may themselves have `children` (max 8 level-3 links, same fields, path required) and may omit `path` when they do; level 3 has no children (3 levels max). Example item: { id: 1, title: 'Product', newTab: false, children: [{ id: 11, title: 'Features', path: '/features', newTab: false }, { id: 12, title: 'Guides', newTab: false, children: [{ id: 121, title: 'Setup', path: '/setup', newTab: false }] }] }. Invalid menus are rejected and nothing is saved. Optional: write section='navigation', field='menuStyle', value='flyout' (default; level-3 links open beside their item) or 'columns' (grouped columns).",
-      "Directory badges (section='featuredOn', items[]): an item { type: 'badge', html: '<the directory badge snippet>', placement: 'top'|'more' } shows a directory's dofollow badge in the hero 'Featured on' strip ('top', default) or the 'Also featured on' row at the end of the home page ('more'). Paste the snippet as given; it is sanitized server-side (only a/img/span/div/br, http(s) links) and rejected if it has no http(s) link or is over 4 KB. Max 24 badges. To add one without replacing the list, write field='items.<next index>'.",
-      "Freeform HTML sections live at section='customHtml' as a map of id -> { name?, html }. Set one with field='<id>' and value={ name, html }, or replace the whole map with replaceSection=true. The html is sanitized server-side and REJECTED (not stripped) if it breaks the rules: only blk-* classes, no script/style/iframe/on* handlers, style may set only --blk-* custom properties, and every <img>/<video> src must be an https:// URL on try.postking.app or cdn.postking.app. Place each one in the page order with set_lp_section_layout using the key 'customHtml:<id>'.",
-    ].join(" "),
+    "Set one field on a landing page section (dot-path, e.g. plans.0.ctaUrl), or replace a whole section with replaceSection=true. Each call saves one new draft version; for many related changes use vibe_edit_landing_page. Values not matching the section's shape are rejected with the expected shape, nothing saved. Example: section=hero, field=title.prefix, value='New headline' (hero.title is {prefix, suffix}; a plain string to title is rejected). Writing a list field (e.g. items) REPLACES the whole list; for one item use items.2.answer; add one with the next free index (past that is rejected).\nFooter: section=footer, field=linkScope, value all (default) or related controls auto footer link columns on the LP's side pages (related = only connected pages/articles; main LP unaffected; override per page via set_side_page_section footer fields.linkScope).\nPricing plans[]: cta is the button label, never a URL; link goes in url (or urls.monthly/urls.annual, annualUrl). hidePrice:true hides the price (keep price:0) and shows priceLabel, e.g. 'Custom'. A contactSales plan with price 0 is also hidden.\nNav: section=navigation, field=menuItems, items {id, title, path, newTab, children?, description?(max 80 chars, on child links)}. 3 levels max, max 8 children each; an item with children may omit path; level-3 needs path. e.g. {id:1,title:'Product',newTab:false,children:[{id:11,title:'Features',path:'/features',newTab:false}]}. Optional field=menuStyle: flyout (default) or columns.\nBadges: section=featuredOn, items[] of {type:'badge', html:<directory snippet as given>, placement:'top'(default, hero)|'more'}. Needs an http(s) link, max 4 KB, max 24.\nCustom HTML: section=customHtml, map id->{name?,html}; field=<id>, value={name,html}, or replaceSection=true for the whole map. Rejected if it breaks rules: only blk-* classes; no script/style/iframe/on* handlers; style attr sets only --blk-* properties; img/video src must be https on try.postking.app or cdn.postking.app. Order it on the page with set_lp_section_layout key customHtml:<id>.",
     {
       slug: z.string().describe("Landing page slug"),
       section: z
         .string()
         .describe(
-          "Bare section key. For content sections use e.g. hero, features, pricing, cta, faq — the server maps these into the page's content tree. Top-level roots like slotMap, config, navigation, siteMetadata are also accepted."
+          "Bare section key, e.g. hero, features, pricing, cta, faq. Roots slotMap, config, navigation, siteMetadata also accepted."
         ),
       field: z
         .string()
         .optional()
-        .describe("Dot-path field within the section to set, e.g. 'title' or 'plans.0.ctaUrl'. Required unless replaceSection=true."),
+        .describe("Dot-path within the section. Required unless replaceSection=true."),
       value: jsonValueSchema.describe(
-        "New value for the field (or the whole section when replaceSection=true). May be any JSON type — string, number, boolean, null, array, or object — sent verbatim, not stringified."
+        "New field value (or whole section with replaceSection). Any JSON type, sent as is, not stringified."
       ),
-      replaceSection: z.boolean().optional().describe("Replace the entire section with `value` instead of setting one field"),
-      name: z.string().optional().describe("Name for the new version"),
-      description: z.string().optional().describe("Description for the new version"),
+      replaceSection: z.boolean().optional().describe("Replace the whole section with value"),
+      name: z.string().optional().describe("New version name"),
+      description: z.string().optional().describe("New version description"),
       baseVersionId: z
         .number()
         .int()
         .optional()
         .describe(
-          "Optimistic-concurrency opt-in. Pass the page's `currentVersionId` (from view_landing_page/view_lp_draft) to have the server reject with a 409 if the live version moved on since you read it, instead of silently layering this change onto whatever is live now. Omit to keep the default last-write-wins behavior."
+          "Optional staleness check: page's currentVersionId (from view_landing_page/view_lp_draft). 409 if it moved on; re-read and re-apply. Omit = last write wins."
         ),
       humanize: z
         .boolean()
         .optional()
         .describe(
-          "Run the anti-slop humanization pass (dash normalization, banned-phrase replacement, and the de-slop critic) over the supplied content before saving."
+          "Run the de-slop cleanup on the content before saving."
         ),
     },
     async ({ slug, section, field, value, replaceSection, name, description, baseVersionId, humanize }) => {
@@ -1039,28 +964,19 @@ export function registerLpTools(server: McpServer) {
   // ── Set landing page section layout (order + visibility) ──────────────────
   server.tool(
     "set_lp_section_layout",
-    [
-      "Reorder and/or toggle visibility of a landing page's sections. Pass at least one of sectionOrder/sectionVisibility.",
-      "Layout is versioned like content: the change lands in the DRAFT (a new version) and goes live only when the page is published (publish_landing_page); restore_lp_version restores the layout along with the content.",
-      `Valid section-order keys (all 12 built-ins): ${SECTION_ORDER_KEYS.join(", ")}.`,
-      "A page's freeform HTML sections are ordered too: pass 'customHtml:<id>' for each id in content.customHtml. Omitting one appends it at the end.",
-      "sectionVisibility keys are the toggleable subset of the above.",
-      "When both are given, order is attempted first, then visibility — each is applied independently, so one can succeed while the other fails.",
-      "The result always reports both outcomes: { order: <result>|{error}, visibility: <result>|{error}, partialFailure: true } if only one part failed.",
-      "This tool only throws if every requested part fails (or if a single requested part fails).",
-    ].join(" "),
+    "Reorder and/or show/hide a landing page's sections. Pass at least one of sectionOrder or sectionVisibility. Changes go to a new DRAFT version, live only after publish_landing_page; restore_lp_version restores layout with content. Each part applies independently: if one fails, the result shows {order, visibility, partialFailure: true}. Errors only if every requested part fails.",
     {
-      slug: z.string().describe("Landing page slug"),
+      slug: z.string().describe("Landing page slug."),
       sectionOrder: z
         .array(sectionOrderKeySchema)
         .optional()
         .describe(
-          "Full ordered list of section keys — the 12 built-ins plus any 'customHtml:<id>' freeform sections"
+          "Full ordered list of section keys, including 'customHtml:<id>' for each id in content.customHtml (omitted ones go to the end)."
         ),
       sectionVisibility: z
         .record(z.boolean())
         .optional()
-        .describe("Map of section key → visible (true/false) for the toggleable sections"),
+        .describe("Section key to true/false, for toggleable sections only (a subset of the order keys)."),
     },
     async ({ slug, sectionOrder, sectionVisibility }) => {
       if (sectionOrder === undefined && sectionVisibility === undefined) {
@@ -1118,22 +1034,16 @@ export function registerLpTools(server: McpServer) {
   // ── Set distribution (hosted vs. self-hosted) ─────────────────────────────
   server.tool(
     "set_landing_page_distribution",
-    [
-      "Set whether a landing page is served by PostKing ('hosted', the default) or by the customer's OWN infrastructure ('self_hosted').",
-      "Self-hosted means the customer runs their own renderer against the public landing-pages API (GET /api/landing-pages/{slug}?host=<host>, GET /api/blog-posts?slug=<slug>, GET /api/blog-posts/{articleSlug}?slug=<slug>) instead of PostKing/universal-lp serving the page. A minimal, MIT-licensed example is https://github.com/bitsandtea/postking-selfhost — optional, not required; any custom build against those endpoints works the same.",
-      "Once set to self_hosted, localhost testing against this page works immediately, no domain needed. For a production host, add a Domain with hostingMode: 'self_hosted' (add_domain), verify it (verify_domain — TXT ownership only), then connect_landing_page_domain.",
-      "Also sets the page's public URL settings: siteBaseUrl (https origin the URLs are built on) and sidePagePattern (e.g. '/p/{slug}/') and a trailingSlash toggle. distribution 'external' means your own site serves the content: no domain is connected (switching to external while one is connected 409s).",
-      "Mode-match rule: if a Domain is ALREADY connected to this page and its hostingMode disagrees with the new distribution value, this 409s asking you to disconnect that domain first — the two settings can never disagree.",
-    ].join(" "),
+    "Set who serves a landing page, and its public URL settings: siteBaseUrl (origin the URLs are built on), sidePagePattern, trailingSlash. self_hosted = customer's own renderer reads the public API (GET /api/landing-pages/{slug}?host=<host>, /api/blog-posts?slug=<slug>, /api/blog-posts/{articleSlug}?slug=<slug>); optional example: https://github.com/bitsandtea/postking-selfhost. Localhost testing then works without a domain. Production: add_domain (hostingMode 'self_hosted'), verify_domain (TXT only), connect_landing_page_domain. 409 if a connected domain's hostingMode disagrees with the new value: disconnect it first.",
     {
       slug: z.string().describe("Landing page slug"),
       distribution: z
         .enum(["hosted", "self_hosted", "external"])
         .optional()
-        .describe("'hosted' (default, PostKing/universal-lp serves it), 'self_hosted' (you run your own renderer against the public API) or 'external' (your own site serves it; PostKing only emits URLs from siteBaseUrl + sidePagePattern, no domain may be connected)."),
-      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) the page's public URLs are built on, e.g. https://example.com. Overrides the connected-domain base. null clears."),
-      sidePagePattern: z.string().nullable().optional().describe("Side-page path pattern; must contain {slug} ({lang} optional), e.g. '/p/{slug}/'. Default '/{slug}'. null clears."),
-      trailingSlash: z.boolean().optional().describe("Convenience toggle: true makes side-page URLs end with '/', false removes it (default off, slashless). Rewrites the stored sidePagePattern; with none set, true materializes '{pathPrefix}/{slug}/'. Can be combined with sidePagePattern."),
+        .describe("hosted (default, PostKing serves), self_hosted (your renderer), external (your own site serves; PostKing only emits URLs from siteBaseUrl + sidePagePattern; 409 if a domain is connected)."),
+      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) for public URLs, e.g. https://example.com. Overrides connected-domain base. null clears."),
+      sidePagePattern: z.string().nullable().optional().describe("Side-page path; must contain {slug} ({lang} optional), e.g. /p/{slug}/. Default /{slug}. null clears."),
+      trailingSlash: z.boolean().optional().describe("true ends side-page URLs with '/', false removes it (default). Rewrites sidePagePattern; if none set, true creates '{pathPrefix}/{slug}/'. Combinable with sidePagePattern."),
     },
     async ({ slug, distribution, siteBaseUrl, sidePagePattern, trailingSlash }) => {
       const body: Record<string, unknown> = {};
@@ -1152,15 +1062,11 @@ export function registerLpTools(server: McpServer) {
   // ── Connect a domain to a landing page ────────────────────────────────────
   server.tool(
     "connect_landing_page_domain",
-    [
-      "Attach an already-verified Domain to a landing page. The page must be published first (publish_landing_page); requires paid access.",
-      "Pass domainId (from list_domains), or domain (hostname string) as a fallback.",
-      "Mode-match rule: the Domain's hostingMode must match the page's distribution — 'postking' hostingMode only ever pairs with 'hosted' distribution, and 'self_hosted' only with 'self_hosted'. A mismatch returns a 409 whose message names which side to change; call set_landing_page_distribution or add a Domain with the matching hostingMode, then retry.",
-    ].join(" "),
+    "Attach an already-verified domain to a landing page. Page must be published first (publish_landing_page); requires paid access. Pass domainId or domain. The domain's hostingMode must match the page's distribution ('postking' with 'hosted', 'self_hosted' with 'self_hosted'); a mismatch returns 409 naming which side to change. Fix with set_landing_page_distribution or add a domain with the matching hostingMode, then retry.",
     {
       slug: z.string().describe("Landing page slug"),
-      domainId: z.string().optional().describe("Verified Domain ID (from list_domains). Preferred over `domain`."),
-      domain: z.string().optional().describe("Domain hostname to connect, e.g. 'example.com' — fallback, looked up by name under this brand. Prefer `domainId`."),
+      domainId: z.string().optional().describe("From list_domains. Preferred over `domain`."),
+      domain: z.string().optional().describe("Fallback hostname, e.g. 'example.com'."),
     },
     async ({ slug, domainId, domain }) => {
       if (!domainId && !domain) {
@@ -1196,12 +1102,9 @@ export function registerLpTools(server: McpServer) {
   // ── Publish landing page ──────────────────────────────────────────────────
   server.tool(
     "publish_landing_page",
-    [
-      "Publish a landing page, making it publicly accessible at its URL.",
-      "For a page whose distribution is 'self_hosted' (set_landing_page_distribution), this makes the page's content available at the public API — the customer's own renderer, not PostKing/universal-lp, serves the actual public URL. See set_landing_page_distribution for the self-hosted setup (optional example: https://github.com/bitsandtea/postking-selfhost).",
-    ].join(" "),
+    "Publish a landing page to its public URL. For self_hosted distribution it only exposes content on the public API; the customer's own renderer serves the URL (setup: set_landing_page_distribution).",
     {
-      slug: z.string().describe("Landing page slug"),
+      slug: z.string(),
     },
     async ({ slug }) => {
       const data = await api.post<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/publish`);
@@ -1212,11 +1115,11 @@ export function registerLpTools(server: McpServer) {
   // ── Delete landing page ───────────────────────────────────────────────────
   server.tool(
     "delete_landing_page",
-    "Permanently delete a landing page. Pass confirm: true to proceed — this is irreversible. No redirect is created unless you pass redirectTo (explicit only for landing pages): a URL/path for a 301 from the LP's root path, or \"gone\" for 410. The output reports the resulting redirect and any host warnings.",
+    "Permanently delete a landing page. Irreversible. Redirect only if you pass redirectTo. Output reports the redirect and any host warnings.",
     {
-      slug: z.string().describe("Landing page slug"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
-      redirectTo: z.string().optional().describe("Where the LP's root URL should go once deleted: a URL or /path (301), or \"gone\" (410). Omitted or \"none\" = no redirect (404)."),
+      slug: z.string(),
+      confirm: z.literal(true),
+      redirectTo: z.string().optional().describe(`Target for the LP's root URL: URL or /path (301), or "gone" (410). Omitted or "none": no redirect (404).`),
     },
     async ({ slug, redirectTo }) => {
       const data = await api.delete(withRedirectTo(apiPath`/api/agent/v1/landing-pages/${slug}`, redirectTo));
@@ -1253,7 +1156,7 @@ export function registerLpTools(server: McpServer) {
   // ── List versions ─────────────────────────────────────────────────────────
   server.tool(
     "list_lp_versions",
-    "List all saved versions of a landing page. Default detail='short'. Each version includes previewUrl (public GUI preview link — the published version's form when that version is the live one, otherwise the ?version= form); the top-level previewUrl is for the current draft. Use view_lp_version to see section content.",
+    "List a landing page's saved versions. Each has a public previewUrl; the top-level previewUrl is the current draft. Use view_lp_version for section content.",
     {
       slug: z.string().describe("Landing page slug"),
       detail: detailParam("short"),
@@ -1283,10 +1186,10 @@ export function registerLpTools(server: McpServer) {
   // ── View version ──────────────────────────────────────────────────────────
   server.tool(
     "view_lp_version",
-    "View a specific LP version. detail='full' (default) returns full data plus previewUrl (public GUI preview link — the published form if this is the live version, otherwise the ?version= form); 'medium' adds sectionKeys/sectionWordCounts + previewUrl.",
+    "View one landing page version. Returns previewUrl (public preview link). detail='full' gives full data; 'medium' gives section keys and word counts.",
     {
-      slug: z.string().describe("Landing page slug"),
-      versionId: z.number().int().describe("Numeric version ID from list_lp_versions"),
+      slug: z.string().describe("Landing page slug."),
+      versionId: z.number().int().describe("From list_lp_versions."),
       detail: detailParam("full"),
     },
     async ({ slug, versionId, detail }) => {
@@ -1310,10 +1213,10 @@ export function registerLpTools(server: McpServer) {
   // ── Restore version ───────────────────────────────────────────────────────
   server.tool(
     "restore_lp_version",
-    "Undo/rollback the draft to a prior version. Find valid version IDs via list_lp_versions. This does not touch the published version.",
+    "Roll the landing page draft back to a prior version. Published version is not touched.",
     {
       slug: z.string().describe("Landing page slug"),
-      versionId: z.number().int().describe("Numeric version ID from list_lp_versions to restore as the draft"),
+      versionId: z.number().int().describe("From list_lp_versions"),
     },
     async ({ slug, versionId }) => {
       const data = await api.put<Record<string, unknown>>(
@@ -1327,11 +1230,11 @@ export function registerLpTools(server: McpServer) {
   // ── Delete version ────────────────────────────────────────────────────────
   server.tool(
     "delete_lp_version",
-    "Permanently delete a historical landing page version. Cannot delete the published version or the only remaining version (the server will reject those). Pass confirm: true to proceed.",
+    "Permanently delete an old landing page version. The server rejects deleting the published or only remaining version.",
     {
       slug: z.string().describe("Landing page slug"),
-      versionId: z.number().int().describe("Numeric version ID from list_lp_versions"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      versionId: z.number().int().describe("From list_lp_versions"),
+      confirm: z.literal(true),
     },
     async ({ slug, versionId }) => {
       await api.delete(apiPath`/api/agent/v1/landing-pages/${slug}/versions/${versionId}`);
@@ -1346,7 +1249,7 @@ export function registerLpTools(server: McpServer) {
   // ── List side pages ───────────────────────────────────────────────────────
   server.tool(
     "list_side_pages",
-    "List side pages attached to a landing page. Default detail='short'. Heavy JSONB (overrides/config) only at full via view_side_page. Every detail level includes previewUrl (a browser-openable draft-preview link, always available) and liveUrl (a browser-openable public link, present only when a custom domain is connected). medium/full also include currentVersionId (the draft) and publishedVersionId (the live version) per row — compare them to spot pages with unpublished draft edits without a second call.",
+    "List side pages of a landing page. Every row has previewUrl (draft preview) and liveUrl (only with a connected custom domain). medium/full add currentVersionId (draft) and publishedVersionId (live); if they differ there are unpublished edits. Overrides/config content: view_side_page.",
     {
       slug: z.string().describe("Parent landing page slug"),
       detail: detailParam("short"),
@@ -1385,114 +1288,86 @@ export function registerLpTools(server: McpServer) {
   // ── Generate side page (async, AI generator) ──────────────────────────────
   server.tool(
     "generate_side_page",
-    [
-      "AI-generates a side page under a parent landing page. Async — kicks off the side-page generator and returns `{ success, operationId, operationRowId, pollUrl, sidePageId }`.",
-      "This is the GENERATOR (POST /side-pages/generate) — NOT a row creator. Comparison-type briefs may run synchronously and return `sidePageId` directly with no operationId.",
-      "Two body modes:",
-      "  • freeform: pass `key` + `prompt` (+ optional `keywords`, `selectedSections`, `voiceProfileId`, `sidePageType`). Freeform now writes real section-level content (hero/features/showcase/faq/cta), not just metadata.",
-      "  • brief: pass `key` + `brief` (structured outline) + optional `briefId` and `roadmapItemId`.",
-      "  • feature / how-to / use-case page: pass `key` + `prompt` + `pageType: \"feature\" | \"how_to\" | \"use_case\"` (+ optional `name`, `keywords`); sidePageType can be omitted (pageType implies `spotlight`). feature = ONE feature or service, story rows with screenshots/video, FAQ. how_to = teaches the reader to do one task step by step (1.8-3k words, 4-8 steps, the manual route first, then the brand as the faster way). use_case = ONE audience and their jobs (jobs with rows; proof only when real). `brief` and `selectedSections` are ignored for these. Media slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media) take an image or video asset — see assign_asset_to_slot. `sidePageType: \"spotlight\"` alone still works (feature layout). `sidePageType: \"custom\"` + `recipe` is a DEPRECATED alias — use pageType.",
-      "DEEP MODE (feature / how_to / use_case only): add `depth: \"deep\"` for a researched page — PostKing picks the search keyword (or uses `keyword`), adds it to an SEO cluster (`clusterId`, else a new one), builds a brief from live Google results, sources and brand truths, checks for duplicate pages, then writes item by item to word targets with a linked source on every outside stat, verifies and repairs once. About 4-7 minutes; costs article credits (402 up front when short). Poll get_job: the result carries briefId, written, sidePageId, sidePageSlug, wordCount, verification, assignedSlots/unmatchedSlots. `written: false` + `cannibalizationGuard` = a page on that topic already exists (pass forceCannibalization: true to write anyway). `review: true` stops at the brief (status pending_review, no charge): seo_get_brief → seo_edit_brief → seo_approve_briefs writes the page. Use the default `depth: \"standard\"` for a quick page in about a minute.",
-      "Raw-HTML parents: if the parent landing page is raw HTML (created via import_landing_page_html), landing-type output is stored as a single-HTML `text` page — structured landing sections need a section-based parent (run convert_landing_page_to_sections first); on raw parents use `pageType` (or `sidePageType: \"custom\"`) for structure. The response includes `persistedType` and `downgradeReason` (when the requested type was downgraded) — relay them to the user.",
-      "Poll `get_job` with the returned `operationId` until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error); the generated page's sections will be populated once complete. The completed job's result includes previewUrl (browser-openable draft-preview link, always present) and liveUrl (browser-openable public link, present only when a custom domain is connected).",
-    ].join(" "),
+    "AI-generate a side page under a parent landing page (the generator, not a blank row creator). Async: returns operationId and sidePageId; poll get_job until completed (errors: failed, partially_failed, cancelled). Result has previewUrl, plus liveUrl only if a custom domain is connected. Comparison briefs may run synchronously and return sidePageId with no operationId. Modes: (1) freeform: key + prompt (optional keywords, selectedSections, voiceProfileId, sidePageType). (2) brief: key + brief (optional briefId, roadmapItemId). (3) feature / how-to / use-case page: key + prompt + pageType (brief and selectedSections ignored). If the parent LP is raw HTML, landing-type output is stored as a single-HTML text page; structured sections need a section-based parent (convert_landing_page_to_sections first), or use pageType / sidePageType custom. Relay persistedType and downgradeReason to the user if returned. depth=deep (pageType only) costs article credits (402 if short), ~4-7 min; result adds briefId, written, sidePageSlug, wordCount, verification, assignedSlots/unmatchedSlots. written:false + cannibalizationGuard means a page on that topic exists (forceCannibalization:true to write anyway).",
     {
       slug: z.string().min(1).describe("Parent landing page slug"),
-      key: z.string().min(1).describe("Side-page key (URL slug fragment under the parent LP)"),
+      key: z.string().min(1).describe("Side-page URL slug fragment under the parent LP"),
       prompt: z
         .string()
         .optional()
-        .describe("Freeform-mode generation prompt (omit when passing `brief`)"),
+        .describe("Freeform prompt. Omit when passing brief."),
       brief: jsonObject
         .optional()
-        .describe("Brief-mode structured outline. When set, this is the canonical payload."),
+        .describe("Structured outline; canonical payload when set."),
       keywords: z
         .array(z.string())
         .optional()
-        .describe("Freeform-mode: target keywords to weave into the page"),
+        .describe("Freeform: target keywords"),
       selectedSections: z
         .union([z.array(z.string()), z.record(z.string(), z.boolean())])
         .optional()
         .describe(
-          "Freeform-mode: restrict generation to these sections. Pass either an array of ids (e.g. [\"hero\", \"features\"]) or a map of id -> boolean (e.g. { hero: true, faq: false }). Valid ids: hero, showcase, features, cta, faq, pricing, howItWorks. Omit (or pass an empty array/map) to generate all default sections."
+          `Freeform: limit to these sections, as array ["hero","features"] or map {hero:true,faq:false}. Ids: hero, showcase, features, cta, faq, pricing, howItWorks. Omit or empty = all defaults.`
         ),
       pageType: z
         .enum(["feature", "how_to", "use_case"])
         .optional()
         .describe(
-          "PREFERRED way to pick a feature / how-to / use-case page; implies sidePageType:'spotlight' (omit sidePageType). " +
-            "'feature' = ONE feature or service: hero, story rows (each a job the feature does, with a screenshot or short video), extras, facts, FAQ. " +
-            "'how_to' = teaches the reader to do ONE task step by step (about 1.8-3k words, 4-8 steps): the manual route first, then the brand as the faster way. " +
-            "'use_case' = ONE audience and their jobs: a problem statement, 2-4 jobs each with rows, proof only when real ones exist in brand truths. " +
-            "Each page is a single layout document (layout: feature | guide | usecase) edited with set_side_page_section; media slots take images or videos (see assign_asset_to_slot)."
+          "Preferred for these pages; implies sidePageType spotlight (omit sidePageType). feature = ONE feature or service. how_to = teach ONE task step by step (1.8-3k words, 4-8 steps, manual route first, then the brand). use_case = ONE audience and their jobs. Edit afterwards with set_side_page_section; media slots take images or videos (assign_asset_to_slot)."
         ),
       sidePageType: z
         .enum(["landing", "text", "comparison", "custom", "spotlight"])
         .optional()
         .describe(
-          "Defaults to 'landing' (the full sectioned marketing page: hero, showcase, features, testimonials, pricing, faq, cta). " +
-            "'text' = flat {title, htmlContent} document. " +
-            "'comparison' only with a persisted comparison briefId. " +
-            "'custom' = the block-model page type (an ordered blocks[] array — see list_block_types/add_block/edit_block/delete_block/reorder_blocks) when the page needs a shape the fixed section list can't express. " +
-            "'spotlight' = the FEATURE / SERVICE SPOTLIGHT page — a fixed-schema single-topic page: hero (kicker/h1/sub/CTA + optional hero image), a 3-6 step click-through feature tour, 3-6 benefits, a stat + customer-quote proof band, and a CTA footer. " +
-            "Pick 'spotlight' when the page explains ONE feature or service: it has no testimonial carousel, pricing table or showcase section, so it stays feature-focused instead of pulling in the full marketing template. " +
-            "Spotlight is freeform-only (`key` + `prompt` required; `name` sets the display title, `keywords` are honoured) and IGNORES `selectedSections`/`brief` — its section set is fixed. Edit it afterwards with set_side_page_section (one flat document, see that tool). " +
-            "Spotlight also supports optional `keyFacts` (2-4 label/value pairs in the hero) and `faqItems` (3-8 Q&A), included when the brand context supports them. " +
-            "WHICH TYPE FOR WHICH PAGE: prefer `pageType` (feature | how_to | use_case) over sidePageType for those three. " +
-            "Note: a how-to that targets a search query is usually better written as a blog article (seo_write_article / generate_blog_post); use a how_to side page when the guide is product-led and belongs in the site nav."
+          "Default landing (full sectioned marketing page). text = flat {title, htmlContent}. comparison needs a persisted comparison briefId. custom = ordered blocks[] page (list_block_types, add_block etc.) when fixed sections don't fit. spotlight = focused ONE feature/service page (no testimonial carousel, pricing or showcase); freeform only (key + prompt), ignores selectedSections/brief, edit with set_side_page_section. For feature/how-to/use-case use pageType. A how-to targeting a search query is usually better as a blog article (seo_write_article / generate_blog_post)."
         ),
       recipe: z
         .enum(["use_case", "how_to"])
         .optional()
         .describe(
-          "DEPRECATED — use pageType. Only with sidePageType:'custom' (rejected with 400 otherwise); routes to the guide/usecase layouts. Constrains the block page to a fixed shape and stores it so later edits keep it. " +
-            "'use_case' = hero, problem, outcomes for this customer, optional proof (stats / case studies / quotes, only when real ones exist in brand truths), optional how-it-works and logos, FAQ, CTA. " +
-            "'how_to' = hero ('How to ...' with time and difficulty), optional 'what you'll need' checklist, steps (max 8), safety note only when the topic carries real risk, tips checklist, FAQ, CTA. " +
-            "Omit for a freeform custom page. Works for any industry; copy follows the brand's own vocabulary."
+          "Deprecated, use pageType. Only with sidePageType custom (else 400)."
         ),
       name: z
         .string()
         .optional()
         .describe(
-          "Display title for the new side page (used in footer/nav links and breadcrumbs). Honoured by sidePageType:'spotlight'; other types derive the name from the generated content."
+          "Display title (nav, breadcrumbs). Honoured by spotlight only; other types derive it from content."
         ),
       depth: z
         .enum(["standard", "deep"])
         .optional()
         .describe(
-          "Only with pageType. 'standard' (default) = quick one-pass page (~1 min, side-page price). 'deep' = researched SEO page: keyword, cluster, brief with live search results + sources + brand truths, duplicate check, item-by-item write to word targets with linked sources, verify + repair. ~4-7 min, article credits. Requires pageType and `prompt` or `keyword`."
+          "Only with pageType. standard (default) = one pass, ~1 min, side-page price. deep = researched SEO page (live search, sources, brand truths, duplicate check, verify); needs prompt or keyword."
         ),
       keyword: z
         .string()
         .optional()
-        .describe("Deep only: the search query the page should rank for (e.g. 'how to schedule linkedin posts'). Omitted = first of `keywords`, else derived from `prompt`."),
+        .describe("Deep only: target search query. Default: first of keywords, else derived from prompt."),
       review: z
         .boolean()
         .optional()
         .describe(
-          "Deep only. false (default) = approve the brief and write the page in one job. true = stop when the brief is ready (no charge): read it with seo_get_brief, adjust with seo_edit_brief, then seo_approve_briefs writes the page."
+          "Deep only. true = stop at the brief (status pending_review, no charge): seo_get_brief, seo_edit_brief, then seo_approve_briefs writes the page. Default false."
         ),
       forceCannibalization: z
         .boolean()
         .optional()
-        .describe("Deep only: write even when the duplicate check finds a blog article or side page on the same topic. Default false (job completes with written: false and the matches)."),
+        .describe("Deep only: write even if a blog article or side page on the topic exists. Default false."),
       clusterId: z
         .string()
         .optional()
-        .describe("SEO keyword cluster to link the page to. Deep mode adds the page's brief to this cluster; omitted = a new single-page cluster."),
+        .describe("Keyword cluster to link to. Deep mode: omit to create a new one."),
       voiceProfileId: z.string().optional().describe("Voice profile to write in"),
       autoAssignAssets: z
         .boolean()
         .optional()
-        .describe("Fill empty image/video slots from the brand's existing asset library after generation. Deep pages match each slot's planned shot against asset names/descriptions/tags and never overwrite a filled slot."),
+        .describe("Fill empty image/video slots from the brand asset library after generation."),
       briefId: z
         .string()
         .optional()
-        .describe("Persisted SeoBrief ID — required for comparison-type generation"),
-      roadmapItemId: z.string().optional().describe("Roadmap item ID this side page is fulfilling"),
-      language: languageParam(
-        "Applies to every generation mode (freeform, brief, spotlight, custom)."
-      ),
+        .describe("Saved SEO brief id; required for comparison generation"),
+      roadmapItemId: z.string().optional().describe("Roadmap item this page fulfils"),
+      language: languageParam("Output language. Omit for the brand's language."),
     },
     async ({ slug, key, prompt, brief, keywords, selectedSections, sidePageType, pageType, recipe, name, depth, keyword, review, forceCannibalization, clusterId, voiceProfileId, autoAssignAssets, briefId, roadmapItemId, language }) => {
       const body: Record<string, unknown> = { key };
@@ -1525,17 +1400,7 @@ export function registerLpTools(server: McpServer) {
   // ── Import side page from raw HTML ────────────────────────────────────────
   server.tool(
     "import_side_page_html",
-    [
-      "Bring-your-own-HTML: import a side page under a parent landing page directly from a live URL or pasted HTML. Pass exactly one of `url` or `html`.",
-      "When using `url`, PostKing fetches the page server-side — you do NOT need to download or paste the HTML yourself; just pass the URL.",
-      "`sidePageSlug` (maps to the request body's `slug`) sets the URL-slug fragment for the new side page under the parent LP. With `url` it's optional — derived from the URL's path when omitted. With `html` it's REQUIRED, since there's no URL to derive a slug from.",
-      "The outcome depends on the PARENT landing page's type — two possible modes:",
-      "  • Parent is a raw-HTML page: import runs SYNCHRONOUSLY. Returns 201 with { sidePage: { id, slug }, mode: 'import', previewUrl?, liveUrl? } — nothing further to do.",
-      "  • Parent is a sectioned page: the source page's text is extracted and seeds an ASYNC side-page generation. Returns 202 with { mode: 'generate', operationId, key } — poll get_job(operationId) exactly like generate_side_page, until state is 'completed' (or 'failed'/'partially_failed'/'cancelled'). Do NOT fabricate the page's content yourself while it's running; the completed job's result carries previewUrl/liveUrl once done.",
-      "previewUrl is a browser-openable draft-preview link (always available once the page exists); liveUrl is a browser-openable public link, present only when a custom domain is connected.",
-      "409 means a side page with that slug already exists under this parent — pick a different sidePageSlug or edit the existing page (edit_side_page / set_side_page_section) instead. 400 covers invalid URLs or URLs blocked for security reasons (e.g. SSRF-blocked internal/private-network addresses).",
-      "With `url`, the PostKing server fetches that public web page. Calls the PostKing Agent API (`POST /api/agent/v1/landing-pages/{slug}/side-pages/import-html`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/landing-pages/side-pages-and-domains.",
-    ].join(" "),
+    "Import a side page under a parent LP from a public URL (PostKing fetches it; don't download it) or pasted HTML. Pass exactly one of url or html. Raw-HTML parent: synchronous, returns sidePage {id, slug}, previewUrl, liveUrl. Sectioned parent: text seeds async generation; returns operationId: poll get_job until completed (or failed/partially_failed/cancelled); don't write the content yourself. liveUrl only with a custom domain. 409 = slug exists: choose another sidePageSlug or edit the existing page (edit_side_page / set_side_page_section). 400 = invalid or blocked (private network) URL.",
     {
       slug: z.string().min(1).describe("Parent landing page slug"),
       url: z
@@ -1544,20 +1409,20 @@ export function registerLpTools(server: McpServer) {
         .min(1)
         .optional()
         .describe(
-          "Live page URL to fetch and import (URL mode). Provide this or `html`, not both. PostKing fetches it server-side."
+          "Page URL to fetch. Exactly one of url/html."
         ),
-      html: z.string().optional().describe("Full HTML source to import (paste mode). Provide this or `url`, not both."),
+      html: z.string().optional().describe("Full HTML. Exactly one of url/html."),
       sidePageSlug: z
         .string()
         .optional()
         .describe(
-          "Desired URL-slug fragment for the new side page under the parent LP (maps to the request body's `slug`). Optional with `url` (derived from the URL's path when omitted); REQUIRED with `html`."
+          "New page URL slug. Required with html; with url, defaults from its path."
         ),
-      voiceProfileId: z.string().optional().describe("Voice profile to write in (used when the parent is a sectioned page and generation runs)"),
+      voiceProfileId: z.string().optional().describe("Voice profile (sectioned parent only)"),
       autoAssignAssets: z
         .boolean()
         .optional()
-        .describe("Auto-assign brand assets to image slots after generation (used when the parent is a sectioned page and generation runs)"),
+        .describe("Auto-assign brand assets to image slots (sectioned parent only)"),
     },
     async ({ slug, url, html, sidePageSlug, voiceProfileId, autoAssignAssets }) => {
       if (!url && !html) {
@@ -1591,13 +1456,13 @@ export function registerLpTools(server: McpServer) {
   // ── View side page ────────────────────────────────────────────────────────
   server.tool(
     "view_side_page",
-    "View a side page's DRAFT for editing: sections plus `rendered` (the merged section JSON, not HTML). Image slots hold asset ids, not URLs. To consume published, render-ready content (absolute image URLs, JSON-LD, canonical, contentHash) use export_side_page instead. detail='full' (default) includes `rendered` and full overrides (use this to read a section's typed shape before editing it with set_side_page_section); 'medium' gives summary + overrideSectionKeys (the section ids you can pass to set_side_page_section); 'short' gives id/slug/name/type/isPublished. `rendered` appears only at full. Every detail level includes previewUrl (browser-openable draft-preview link, always available) and liveUrl (browser-openable public link, present only when a custom domain is connected). medium/full also include currentVersionId (the draft) and publishedVersionId (the live version) — a mismatch means there are unpublished draft edits.",
+    "View a side page's DRAFT for editing. Image slots hold asset ids, not URLs. For published render-ready content use export_side_page. detail full (default) includes rendered (merged section JSON, not HTML) and overrides; read it before set_side_page_section. medium: summary plus overrideSectionKeys (section ids for set_side_page_section). short: id/slug/name/type/isPublished. All levels return previewUrl (draft), and liveUrl only with a custom domain. medium/full: currentVersionId (draft) differing from publishedVersionId means unpublished edits.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Slug from list_side_pages. Nested keys like features/feature-1 pass as-is."
         ),
       detail: detailParam("full"),
     },
@@ -1636,83 +1501,64 @@ export function registerLpTools(server: McpServer) {
   // ── Edit side page ────────────────────────────────────────────────────────
   server.tool(
     "edit_side_page",
-    "Update a side page's page-level metadata and, for type:\"text\" pages only, its content. " +
-      "Metadata (any side-page type): `name` (display title, shown in auto-generated footer/nav 'Solutions' links and breadcrumbs), " +
-      "`newKey` (rename the slug — 1 or 2 segments, e.g. \"features/feature-1\" for a nested page; the old URL 301s to the new one and internal references are rewritten in the background), " +
-      "and `instructions` (stored as an annotation for future context — does NOT trigger an AI edit). " +
-      "Content — type:\"text\" pages ONLY: `title` and/or `htmlContent`. Text side pages store a flat {title, htmlContent} " +
-      "document, not per-section overrides, so this is the direct way to write their content — landing/comparison pages have " +
-      "no `title`/`htmlContent` fields and must use set_side_page_section (or set_side_page_section with instructions-only for " +
-      "an AI rewrite of a text page's whole document) instead. For SEO metadata (title/description/keywords/openGraph/twitter) " +
-      "on ANY side-page type, this tool does NOT write it — use set_side_page_section({sectionId:\"siteMetadata\", fields:{...}}). " +
-      "Passing only one of title/htmlContent fetches and preserves the " +
-      "other automatically, so a partial write never clobbers the unset field. " +
-      "Every edit creates a new draft version (see list_side_page_versions / restore_side_page_version) — nothing here is " +
-      "destructive, any write (including a bad title/htmlContent edit) can be undone by restoring a prior version. On a " +
-      "published page, edits stay draft-only until set_side_page_state({published:true}) publishes them. When newKey triggers " +
-      "a reference rewrite, the response includes slugRewriteOperationId — poll it to confirm the cascade finished. " +
-      "Type conversion: `type` (\"landing\"|\"text\") converts the page; `overrides` (object) replaces the page content wholesale and is validated against the target type. " +
-      "Converting text→landing REQUIRES `overrides` with landing sections (hero, features, cta, faq…). Under a raw-HTML parent (import_landing_page_html) the page still renders inside the parent's raw shell. " +
-      "If `overrides` is passed it takes precedence over `title`/`htmlContent`. " +
-      "Author: `authorId` (BlogAuthor id, or null to fall back to the brand default) and `hideAuthor` (true = no author shown, the brand is credited) set who is credited on this page. " +
-      "Indexing: `robots` sets index/follow (noindex also drops the page from the sitemap). `redirectTo` overrides where the old URL goes when a slug rename or unpublish happens (\"none\" = 404, \"gone\" = 410, or a URL/path); the response includes the resulting `redirect`.",
+    `Edit a side page's metadata (any type) and, for type text only, its content (title, htmlContent). For landing/comparison content, or AI rewrite of a text page, use set_side_page_section. SEO metadata (any type) is not written here: use set_side_page_section({sectionId:"siteMetadata", fields:{...}}). Every edit creates a new draft version (undo with list_side_page_versions / restore_side_page_version). On a published page it stays draft until set_side_page_state({published:true}). overrides takes precedence over title/htmlContent. Under a raw-HTML parent the page renders inside the parent's shell. A rename returns slugRewriteOperationId to poll; a rename or unpublish returns redirect.`,
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Key from list_side_pages; nested keys like features/feature-1 as-is."
         ),
-      instructions: z.string().optional().describe("Updated instructions for the AI"),
+      instructions: z.string().optional().describe("Stored as a note for later context. Does NOT trigger an AI edit."),
       name: z
         .string()
         .optional()
         .describe(
-          "New display title for the side page. This is the title shown in auto-generated footer/nav 'Solutions' links and breadcrumbs. Changing it updates those links automatically."
+          "Display title in footer/nav 'Solutions' links and breadcrumbs."
         ),
       newKey: z
         .string()
         .optional()
         .describe(
-          "New slug to RENAME the side page's key — 1 or 2 segments, lowercase [a-z0-9-], separated by \"/\" for a nested page (e.g. \"features/feature-1\"). Reserved first segments the renderer's own routes shadow: api, assets, blog, byslug, dev, tools — rejected with 400. Reserved second-segment shapes: \"draft\" or all-digits (e.g. \"2024\") — rejected with 400. \"~\" is stripped from input (it's the internal URL-segment separator). A slug already in use on this landing page returns 409. The old URL 301s to the new slug (override with redirectTo). Existing internal links from blogs/other pages to this page are rewritten automatically in the background (poll the returned slugRewriteOperationId)."
+          `Rename slug: 1-2 segments of [a-z0-9-], e.g. features/feature-1. 400 if first segment is api, assets, blog, byslug, dev or tools, or second is "draft" or all digits. 409 if in use. Old URL 301s; internal links are rewritten in background.`
         ),
       updateReferences: z
         .boolean()
         .optional()
         .describe(
-          "When renaming via newKey, rewrite existing internal references (blog backlinks, internalLinks) to point at the new slug. Defaults to true; set false to skip the cascade."
+          "On rename, rewrite internal references. Default true."
         ),
       type: z
         .enum(["landing", "text"])
         .optional()
-        .describe("Convert the side page to this type. text→landing requires `overrides` with landing sections (hero, features, cta, faq…)."),
+        .describe("Convert page type. text to landing requires overrides with landing sections (hero, features, cta, faq...)."),
       overrides: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe("Full page content, replaces existing overrides wholesale; validated against the target type (text: {title, htmlContent}; landing: section objects)."),
+        .describe("Replaces all page content; validated against the target type (text: {title, htmlContent}; landing: section objects)."),
       title: z
         .string()
         .optional()
         .describe(
-          "type:\"text\" pages only: new page title (part of the flat {title, htmlContent} content document — different from `name`, which is the nav/footer display label). If `htmlContent` isn't also passed, the current htmlContent is fetched and preserved. Ignored for landing/comparison pages — use set_side_page_section there."
+          "Text pages only: content title (not name). Omitted htmlContent is preserved. Ignored on landing/comparison."
         ),
       htmlContent: z
         .string()
         .optional()
         .describe(
-          "type:\"text\" pages only: new HTML body (part of the flat {title, htmlContent} content document). If `title` isn't also passed, the current title is fetched and preserved. Ignored for landing/comparison pages — use set_side_page_section there."
+          "Text pages only: HTML body. Omitted title is preserved. Ignored on landing/comparison."
         ),
       authorId: z
         .string()
         .nullable()
         .optional()
-        .describe("BlogAuthor id from list_blog_authors to show as the page's author; null = use the brand default (see set_side_page_author_defaults)."),
+        .describe("From list_blog_authors. null = brand default."),
       hideAuthor: z
         .boolean()
         .optional()
-        .describe("true = show no author; the brand is credited instead."),
-      redirectTo: redirectToParam("newKey renames the slug (default: 301 old -> new)"),
-      robots: robotsParam.optional(),
+        .describe("true = credit the brand, show no author."),
+      redirectTo: redirectToParam(`Old URL handling on rename or unpublish. Omit = auto 301 (rename: old to new; unpublish of a live page: to closest page). "none" = 404, "gone" = 410, or URL//path.`),
+      robots: robotsParam.optional().describe("noindex also drops the page from the sitemap and llms.txt."),
     },
     async ({ slug, sideKey, instructions, name, newKey, updateReferences, type, overrides, title, htmlContent, authorId, hideAuthor, redirectTo, robots }) => {
       const body: Record<string, unknown> = {};
@@ -1761,16 +1607,16 @@ export function registerLpTools(server: McpServer) {
   // ── Delete side page ──────────────────────────────────────────────────────
   server.tool(
     "delete_side_page",
-    "Delete a side page. Pass confirm: true to proceed. If it was live, its URL auto-301s to the landing page root unless you pass redirectTo (\"none\" keeps a 404, \"gone\" returns 410, or a URL/path). The output reports the resulting redirect.",
+    "Delete a side page. A live page's URL auto-301s by default; see redirectTo. Output reports the resulting redirect.",
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          `Slug from list_side_pages; nested keys like "features/feature-1" as-is.`
         ),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
-      redirectTo: redirectToParam("the side page is deleted"),
+      confirm: z.literal(true),
+      redirectTo: redirectToParam(`Old URL handling. Omit: 301 to the landing page root (only if it was live). "none": 404. "gone": 410. Or a URL or /path to 301 to.`),
     },
     async ({ slug, sideKey, redirectTo }) => {
       const data = await api.delete(
@@ -1787,58 +1633,44 @@ export function registerLpTools(server: McpServer) {
   // ── Edit side page section ────────────────────────────────────────────────
   server.tool(
     "set_side_page_section",
-    "Update one section of a side page with STRUCTURED, typed fields (not a content string). " +
-      "The write must match the section's real shape or it is rejected with a 400 validation error. " +
-      "Landing sections use typed objects, e.g. hero → { title: { prefix, suffix }, description, testimonials: [...] }; " +
-      "comparison sections (matrix, verdict, scorecard, decisionTree, priceCalculator, competitorClaims, ...) use their comparison-schema shape. " +
-      "Use view_side_page(detail:'full') first to see the current section shape, then send the same shape back with your edits. " +
-      "Pass EITHER `fields` (a partial section object merged onto the current section) OR `field` (a dot-path) + `value` for a single nested change, OR `instructions` alone for a natural-language edit (the server runs an AI pass scoped to this section). " +
-      "type:\"spotlight\" pages that carry a `layout` (feature | guide | usecase) take the WHOLE layout document (send the full document or fields merged onto it; unknown keys are a 400). Top-level keys — common to all: layout, kicker, h1, sub, ctaPrimary, ctaPrimaryHref?, ctaSecondary?, ctaSecondaryHref?, heroMedia? ({ slotKey }), faqTitle?, faqItems?, relatedTitle?, ctaFootTitle, ctaFootBody. feature adds: trustLine?, problem{title,body}, rows[2-6] ({ id, kicker, title, body, bullets?, media? }), extrasTitle?, extras?, factsTitle?, facts?, proof?. guide adds: timeLabel?, difficulty?, labels?, productCard{title,body,cta}, summaryTitle?, summary[2-5], explainer{title,paragraphs}, needsTitle?, needs?, steps[3-10] ({ id, title, body, list?, table?, callout?, media? }), mistakesTitle?, mistakes?. usecase adds: problem{title,body}, beforeLabel?, jobs[2-4] ({ id, title, rows, ... }), proof?, includedTitle?, included?. Every `id` and every media `slotKey` (e.g. feature.row.stp_ab12cd34.media) must be copied VERBATIM from view_side_page — a slotKey embeds its item's id; omit id and media on an item you add, never invent them. Attach actual assets (image or video) with assign_asset_to_slot. " +
-      "Legacy flat spotlight pages (no `layout`): like text, ONE flat fixed-schema document — no per-section nesting. `sectionId` is accepted for symmetry (e.g. \"hero\"/\"steps\"/\"benefits\") but every edit applies to the whole document. Top-level keys: kicker, h1, sub, ctaPrimary, ctaSecondary?, ctaPrimaryHref?, ctaSecondaryHref?, heroImg?, mechKicker, mechTitle, steps[3-6] ({ id, title, body, img? }), benKicker, benTitle, benefits[3-6] ({ title, body }), statValue, statLabel, quote, quoteAuthor, quoteRole, ctaFootTitle, ctaFootBody. The root schema is strict — an unknown key is a 400, not a silent drop. Images are slot references ({ slotKey: \"spotlight.hero\" } / { slotKey: \"spotlight.step.{stepId}.img\" }), never URLs; attach the actual asset with assign_asset_to_slot. Each step carries a stable id (\"stp_\" + 8 hex chars): when you rewrite steps[], copy every surviving step's `id` and `img` across UNCHANGED — including when reordering, the image follows the id — and omit both on a step you are adding. " +
-      "type:\"text\" pages: there is no per-section nesting — the whole page is one flat {title, htmlContent} document. `sectionId` is accepted for symmetry (e.g. \"content\"/\"htmlContent\"/\"title\") but every edit applies to the whole document: pass fields:{title,htmlContent}, field:\"title\"|\"htmlContent\"+value, or instructions alone for an AI rewrite of the whole page. edit_side_page's title/htmlContent params are a simpler direct-write shortcut for the same document. " +
-      "sectionId=\"footer\" is also a top-level root that works on EVERY side-page type (it writes SidePage.config.footer, not overrides): fields:{linkScope?:\"all\"|\"related\", mode?:\"inherit\"|\"replace\"|\"extend\", sections?:[{title, source?:\"auto\"|\"custom\", autoType?:\"side_pages\"|\"comparison_pages\"|\"blogs\"|\"tools\", links:[{title,href}]}]}. linkScope: \"all\" = the same LP-wide auto footer lists as every other page (default), \"related\" = auto side_pages/comparison_pages/blogs columns list only pages and articles connected to THIS page (same cluster + internal links, max 6 each; falls back to the LP-wide lists if nothing is connected yet); omit to inherit the landing page default (set with set_landing_page_section section='footer', field='linkScope'). mode/sections: \"replace\" swaps the parent footer's link columns with `sections`, \"extend\" appends them, \"inherit\"/no sections keeps the parent columns (sections without a mode = replace). All other footer parts (brand, legal, socials) are always inherited. A key set to null is removed; fields:{linkScope:null,mode:null,sections:null} resets to fully inherited. Precedence: config.footer wins over a landing page's overrides.footer, which wins over the parent footer. On landing-type pages, footer writes touching other keys (brand, legal, ...) still go to overrides.footer. instructions alone is rejected for this root. The export/serve payload keeps content.footer and echoes the effective content.footer.linkScope. " +
-      "sectionId=\"siteMetadata\" is also accepted as a top-level root, exactly like set_landing_page_section's slotMap/config/navigation/siteMetadata roots — it's SidePage.siteMetadata (SEO metadata), its own field independent of overrides, and works identically on EVERY side-page type (landing/comparison/text/spotlight/custom). Writable keys: title, description, keywords, favicon, canonicalUrl, schemaTypes[], openGraph.{title,description,siteName,image}, twitter.{title,description,card,image}. Use fields for a partial shallow merge (e.g. fields:{description:\"...\"}) or field:\"openGraph.description\"+value for one nested key. instructions ALONE is NOT supported for this root — there is no AI edit pass for siteMetadata, and the call is rejected rather than silently no-op'ing. Read the current values first with view_side_page(detail:'full'). " +
-      "Pricing section (landing side pages): plans[].`cta` is the button LABEL (e.g. \"Start Free Trial\"), never a URL — the link goes in `url` (or `urls.monthly`/`urls.annual`, `annualUrl`). Optional `hidePrice` (boolean, default false) hides the price numeral/period/billing note for a plan (keep price: 0); `priceLabel` (e.g. \"Custom\") shows instead when hidePrice is true. " +
-      "Every edit creates a new draft version (like landing-page section edits) — see list_side_page_versions / restore_side_page_version; on a published page, edits stay draft-only until set_side_page_state({published:true}) publishes them.",
+    "Update one section of a side page with structured typed fields. Wrong shape = 400. Read the current shape with view_side_page(detail:'full') first and send the same shape back with edits. Pass ONE of: fields (partial object, merged onto section), field (dot-path) + value, or instructions alone (AI rewrite of the section). Every edit creates a new draft version (list_side_page_versions / restore_side_page_version); on a published page it stays draft until set_side_page_state({published:true}).\nLanding sections are typed objects, e.g. hero {title:{prefix,suffix},description,testimonials[]}; comparison sections (matrix, verdict, scorecard, decisionTree, priceCalculator, competitorClaims, ...) use their own shape. Pricing plans[]: cta is the button label, never a URL; link goes in url (or urls.monthly/urls.annual, annualUrl). hidePrice:true (keep price:0) hides price and shows priceLabel, e.g. 'Custom'.\nSpotlight pages with a layout (feature|guide|usecase) are ONE layout document: send it whole or fields merged onto it; unknown keys 400. All: layout, kicker, h1, sub, ctaPrimary, ctaPrimaryHref?, ctaSecondary?, ctaSecondaryHref?, heroMedia?({slotKey}), faqTitle?, faqItems?, relatedTitle?, ctaFootTitle, ctaFootBody. feature adds: trustLine?, problem{title,body}, rows[2-6]({id,kicker,title,body,bullets?,media?}), extrasTitle?, extras?, factsTitle?, facts?, proof?. guide adds: timeLabel?, difficulty?, labels?, productCard{title,body,cta}, summaryTitle?, summary[2-5], explainer{title,paragraphs}, needsTitle?, needs?, steps[3-10]({id,title,body,list?,table?,callout?,media?}), mistakesTitle?, mistakes?. usecase adds: problem{title,body}, beforeLabel?, jobs[2-4]({id,title,rows,...}), proof?, includedTitle?, included?. Copy every id and media slotKey verbatim (slotKey embeds the id); omit id and media on new items.\nFlat spotlight (no layout): ONE document; any sectionId (e.g. hero, steps, benefits) edits the whole of it. Strict keys: kicker, h1, sub, ctaPrimary, ctaSecondary?, ctaPrimaryHref?, ctaSecondaryHref?, heroImg?, mechKicker, mechTitle, steps[3-6]({id,title,body,img?}), benKicker, benTitle, benefits[3-6]({title,body}), statValue, statLabel, quote, quoteAuthor, quoteRole, ctaFootTitle, ctaFootBody. Images are {slotKey:'spotlight.hero'} or {slotKey:'spotlight.step.{stepId}.img'}, never URLs. Keep each surviving step's id and img unchanged, even when reordering; omit both on new steps.\nAttach image/video assets with assign_asset_to_slot.\ntype 'text' pages: one {title,htmlContent} document; any sectionId (e.g. content) edits it: fields:{title,htmlContent}, field 'title'|'htmlContent' + value, or instructions. edit_side_page also writes these directly.\nsectionId 'footer' (every page type): fields {linkScope?:'all'|'related', mode?:'inherit'|'replace'|'extend', sections?:[{title,source?:'auto'|'custom',autoType?:'side_pages'|'comparison_pages'|'blogs'|'tools',links:[{title,href}]}]}. related = auto columns list only pages/articles connected to this page; omit linkScope to inherit the landing default. replace swaps parent link columns, extend appends; sections without mode = replace; no sections keeps parent. Brand/legal/socials always inherited (on landing-type pages they can be overridden). null removes a key; {linkScope:null,mode:null,sections:null} resets. instructions alone rejected.\nsectionId 'siteMetadata' (every page type): SEO title, description, keywords, favicon, canonicalUrl, schemaTypes[], openGraph.{title,description,siteName,image}, twitter.{title,description,card,image}. fields (shallow merge) or field e.g. 'openGraph.description' + value. instructions alone rejected.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Side page slug from list_side_pages; pass nested 'features/x' as-is."
         ),
       sectionId: z
         .string()
         .describe(
-          "Section ID from view_side_page (e.g. hero, features, matrix, verdict). \"siteMetadata\" is also accepted as a top-level root (SEO metadata: title, description, keywords, favicon, canonicalUrl, schemaTypes[], openGraph.*, twitter.*) — works on every side-page type; requires fields or field+value, not instructions alone."
+          "Section id from view_side_page (hero, features, matrix...), or 'footer' / 'siteMetadata'."
         ),
       fields: z
         .record(z.string(), jsonValueSchema)
         .optional()
         .describe(
-          "Structured partial section object, shallow-merged onto the current section. Must conform to the section's typed shape."
+          "Partial section object, shallow-merged."
         ),
       field: z
         .string()
         .optional()
-        .describe("Dot-path to a single nested field (e.g. 'title.prefix'). Requires `value`."),
+        .describe("Dot-path, e.g. 'title.prefix'. Requires value."),
       value: buildJsonValue()
         .optional()
-        .describe("New value for the single `field` above."),
+        .describe("New value for field."),
       instructions: z
         .string()
         .optional()
         .describe(
-          "Natural-language edit instructions. When provided alone (no fields/field), triggers an AI pass that rewrites this section's content according to the instructions. When combined with fields/field, stored only as an annotation for future context — no AI pass runs."
+          "Alone: AI rewrites the section. With fields/field: saved as a note only."
         ),
-      language: languageParam(
-        "Only consulted when `instructions` triggers an AI edit pass — ignored for structured fields/field writes, which never translate anything."
-      ),
+      language: languageParam("Output language. Omit for the brand's language. Used only with instructions alone."),
       humanize: z
         .boolean()
         .optional()
         .describe(
-          "Run the anti-slop humanization pass (dash normalization, banned-phrase replacement, and the de-slop critic) over the supplied content before saving. Only consulted for structured `fields`/`field` writes — ignored when `instructions` alone triggers the AI edit pass, which does not run humanization."
+          "Anti-slop cleanup of supplied fields/value before saving; ignored for instructions alone."
         ),
     },
     async ({ slug, sideKey, sectionId, fields, field, value, instructions, language, humanize }) => {
@@ -1860,16 +1692,16 @@ export function registerLpTools(server: McpServer) {
   // ── Set side page state ───────────────────────────────────────────────────
   server.tool(
     "set_side_page_state",
-    "Publish or unpublish a side page. published:true publishes the CURRENT DRAFT — it sets the published pointer to the latest draft version, which is how you make draft edits (from edit_side_page / set_side_page_section) live. published:false hides the page publicly but keeps the last-published version marker, so re-publishing with no further edits restores it instantly. The response includes `publishedVersionId` — the version now live (unchanged from before on unpublish) — so you know exactly which version is public without a follow-up view_side_page call. Unpublishing a live page auto-creates a 301 to the landing page root unless you pass `redirectTo` (\"none\" = plain 404, \"gone\" = 410, or a URL/path); the output includes the resulting `redirect`. Re-publishing removes the auto redirect.",
+    "Publish or unpublish a side page. Publishing makes the CURRENT DRAFT live (this is how edit_side_page / set_side_page_section edits go live) and removes any auto redirect. Unpublishing hides it but keeps the last published version, so re-publishing without edits restores it. Unpublishing a live page auto-creates a 301 unless redirectTo says otherwise. Returns publishedVersionId (unchanged on unpublish) and redirect.",
     {
-      slug: z.string().describe("Parent landing page slug"),
+      slug: z.string().describe("Parent landing page slug."),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Side page slug from list_side_pages. Pass nested ones as-is, e.g. features/feature-1."
         ),
-      published: z.boolean().describe("true = publish, false = unpublish"),
-      redirectTo: redirectToParam("unpublishing (published:false only)"),
+      published: z.boolean(),
+      redirectTo: redirectToParam(`Only when unpublishing. Omit: 301 to the landing page root (only if it was live). "none": plain 404. "gone": 410. Or a URL or /path for a 301 there.`),
     },
     async ({ slug, sideKey, published, redirectTo }) => {
       const data = await api.post<Record<string, unknown>>(
@@ -1884,32 +1716,32 @@ export function registerLpTools(server: McpServer) {
   // ── Set side page footer label ────────────────────────────────────────────
   server.tool(
     "set_side_page_footer_label",
-    "Set or clear the short footer label of one or many side pages. The label is the link text shown for the page in auto-generated footer columns (side pages / comparison pages, including the \"related\" footer) and REPLACES the page name there — use it when the page title is too long for a footer link. null or \"\" clears it so the page name is used again; max 60 characters (longer is rejected, not truncated). Single page: pass `sideKey` + `label`. Many pages: pass `pages:[{sideKey,label}]` (max 200, no duplicates) instead. Takes effect immediately (footer cache refreshed and the page cache purged) — no publish needed. Other page config (e.g. the footer override set with set_side_page_section sectionId=\"footer\") is untouched. Returns `pages` (slug, name, resulting footerLabel) and `notFound` (keys that matched no side page).",
+    "Set or clear the footer link label of side pages; it replaces the page name in auto-generated footer columns (including related). Use when the title is too long. Pass sideKey + label, or pages[] for bulk (no duplicates). Longer than 60 chars is rejected. Takes effect immediately, no publish. Footer overrides from set_side_page_section are untouched. Returns pages and notFound (unmatched keys).",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .optional()
         .describe(
-          "Single mode: side page key — the slug as returned by list_side_pages (nested keys like \"features/feature-1\" are passed as-is). Use with `label`."
+          "Side page slug from list_side_pages, nested as-is (features/feature-1). Use with label."
         ),
       label: z
         .string()
         .max(60)
         .nullable()
         .optional()
-        .describe("Single mode: footer label for `sideKey`, max 60 chars. null or \"\" clears it."),
+        .describe(`null or "" clears it (page name is used).`),
       pages: z
         .array(
           z.object({
-            sideKey: z.string().describe("Side page key as returned by list_side_pages."),
-            label: z.string().max(60).nullable().describe("Footer label, max 60 chars. null or \"\" clears it."),
+            sideKey: z.string().describe("From list_side_pages."),
+            label: z.string().max(60).nullable().describe(`null or "" clears it.`),
           })
         )
         .min(1)
         .max(200)
         .optional()
-        .describe("Bulk mode: up to 200 { sideKey, label } entries. Use instead of sideKey/label."),
+        .describe("Use instead of sideKey/label."),
     },
     async ({ slug, sideKey, label, pages }) => {
       const body = pages
@@ -1926,13 +1758,13 @@ export function registerLpTools(server: McpServer) {
   // ── List side page versions ───────────────────────────────────────────────
   server.tool(
     "list_side_page_versions",
-    "List all saved versions of a side page. Default detail='short'. Always includes top-level currentVersionId (the draft) and publishedVersionId (the live version) so an agent can tell draft vs. live without a second call. Use view_side_page_version to see section content.",
+    "List saved versions of a side page. Returns currentVersionId (draft) and publishedVersionId (live). Section content: view_side_page_version.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          `Side page slug from list_side_pages. Pass nested keys as-is, e.g. "features/feature-1".`
         ),
       detail: detailParam("short"),
     },
@@ -1968,15 +1800,15 @@ export function registerLpTools(server: McpServer) {
   // ── View side page version ────────────────────────────────────────────────
   server.tool(
     "view_side_page_version",
-    "View a specific side-page version snapshot. detail='full' (default) returns the complete snapshot { type, overrides, siteMetadata, slotMap, config } plus _meta { versionId, isCurrent, isPublished, createdAt }; 'medium' gives type + _meta + overrideSectionKeys (section ids only, no content); 'short' gives just _meta.",
+    "View a side-page version snapshot. detail: full (default) = type, overrides, siteMetadata, slotMap, config, _meta (versionId, isCurrent, isPublished, createdAt); medium = type, _meta, overrideSectionKeys; short = _meta only.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          "Side page slug from list_side_pages; pass nested ones as-is, e.g. features/feature-1"
         ),
-      versionId: z.number().int().describe("Numeric version ID from list_side_page_versions"),
+      versionId: z.number().int().describe("From list_side_page_versions"),
       detail: detailParam("full"),
     },
     async ({ slug, sideKey, versionId, detail }) => {
@@ -2003,15 +1835,15 @@ export function registerLpTools(server: McpServer) {
   // ── Restore side page version ─────────────────────────────────────────────
   server.tool(
     "restore_side_page_version",
-    "Restore a side page's draft to a prior version. Find valid version IDs via list_side_page_versions. This only changes the DRAFT — it moves currentVersionId forward to a new version copied from the target (forward history is never deleted). The live/public page is unaffected until you publish again via set_side_page_state({ published: true }).",
+    "Restore a side page's draft to a prior version by creating a new version copied from it (history is kept). Draft only: the live page is unchanged until set_side_page_state({ published: true }).",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          `Slug from list_side_pages; nested keys like "features/feature-1" passed as-is.`
         ),
-      versionId: z.number().int().describe("Numeric version ID from list_side_page_versions to restore as the draft"),
+      versionId: z.number().int().describe("From list_side_page_versions"),
     },
     async ({ slug, sideKey, versionId }) => {
       const data = await api.put<Record<string, unknown>>(
@@ -2025,16 +1857,16 @@ export function registerLpTools(server: McpServer) {
   // ── Delete side page version ──────────────────────────────────────────────
   server.tool(
     "delete_side_page_version",
-    "Permanently delete a historical side-page version. Deleting the current (draft) version is allowed and repoints the draft to the newest remaining version. Cannot delete the published (live) version or the only remaining version — the server will reject those and the rejection reason is returned as-is. Pass confirm: true to proceed.",
+    "Permanently delete a side-page version. Deleting the current draft is allowed; the draft moves to the newest remaining version. The server rejects deleting the published (live) version or the only remaining one.",
     {
       slug: z.string().describe("Parent landing page slug"),
       sideKey: z
         .string()
         .describe(
-          "Side page key — the slug as returned by list_side_pages. A nested key containing \"/\" (e.g. \"features/feature-1\") is passed as-is; the server handles the URL encoding."
+          `Side page slug from list_side_pages. Nested keys as-is, e.g. "features/feature-1".`
         ),
-      versionId: z.number().int().describe("Numeric version ID from list_side_page_versions"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      versionId: z.number().int().describe("From list_side_page_versions."),
+      confirm: z.literal(true),
     },
     async ({ slug, sideKey, versionId }) => {
       await api.delete(apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/${toUrlSegment(sideKey)}/versions/${versionId}`);
@@ -2051,11 +1883,11 @@ export function registerLpTools(server: McpServer) {
   // ── List asset slots ──────────────────────────────────────────────────────
   server.tool(
     "list_asset_slots",
-    "List the asset slots (image/video placeholders) for a landing page or side page, with each slot's current asset assignment. Use this to discover valid slotKeys before calling assign_asset_to_slot. Spotlight pages (feature/how-to/use-case, layout feature|guide|usecase) expose dynamic media slots: feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media — each takes an IMAGE or VIDEO asset. Pass sidePageSlug to inspect a side page's slots.",
+    "List image/video slots and their current assets for a landing page or side page. Call before assign_asset_to_slot to get valid slotKeys. Spotlight pages (layout feature|guide|usecase) have dynamic slots, each taking image or video: feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media.",
     {
       slug: z.string().describe("Landing page slug"),
-      sidePageSlug: z.string().optional().describe("Side page slug — inspect this side page's slots instead of the main LP's"),
-      pageKey: z.string().optional().describe("Page key within the LP (defaults to 'main'; ignored when sidePageSlug is set)"),
+      sidePageSlug: z.string().optional().describe("Inspect this side page's slots instead of the main page's"),
+      pageKey: z.string().optional().describe("Page within the LP, default 'main'; ignored if sidePageSlug set"),
     },
     async ({ slug, sidePageSlug, pageKey }) => {
       const qs = new URLSearchParams();
@@ -2072,15 +1904,15 @@ export function registerLpTools(server: McpServer) {
   // ── Assign asset to slot ──────────────────────────────────────────────────
   server.tool(
     "assign_asset_to_slot",
-    "Assign, reassign, or clear the asset in a landing-page or side-page slot. slotKey is a dotted key like 'hero.backgroundVideo' or 'cta.image' (discover valid keys with list_asset_slots). For array slots pass assetIds; for single slots pass assetId. The asset must already be in the brand's library (see list_assets / upload_asset / import_asset_from_url) and match the slot's media type. Spotlight layout slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media; the stp_id is copied from the page's rows/steps) accept an IMAGE or a VIDEO asset: videos are click-to-play with controls (play, volume, fullscreen). Pass sidePageSlug to target a side page. Set clear:true (or assetId:null) to empty the slot. Synchronous — the change applies immediately, no polling. Main-LP changes create a new draft version.",
+    "Assign, replace, or clear the asset in a landing-page or side-page slot. Array slots take assetIds, single slots assetId. Asset must be in the library (list_assets, upload_asset, import_asset_from_url) and match the slot's media type. Spotlight slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media; copy stp_id from the page's rows/steps) accept image or video (click-to-play). Applies immediately; main landing page changes create a new draft version.",
     {
       slug: z.string().describe("Landing page slug"),
-      slotKey: z.string().describe("Dotted slot key, e.g. 'hero.backgroundVideo' or 'cta.image' (from list_asset_slots)"),
-      assetId: z.string().nullable().optional().describe("Asset ID for a single (non-array) slot. Pass null to clear the slot."),
-      assetIds: z.array(z.string()).nullable().optional().describe("Asset IDs for an array slot. Pass an empty array (or null) to clear the slot."),
-      sidePageSlug: z.string().optional().describe("Side page slug — target this side page's slot instead of the main LP's"),
-      pageKey: z.string().optional().describe("Page key within the LP (defaults to 'main'; ignored when sidePageSlug is set)"),
-      clear: z.boolean().optional().describe("Set true to empty the slot"),
+      slotKey: z.string().describe("From list_asset_slots, e.g. hero.backgroundVideo."),
+      assetId: z.string().nullable().optional().describe("Single slot. null clears."),
+      assetIds: z.array(z.string()).nullable().optional().describe("Array slot. [] or null clears."),
+      sidePageSlug: z.string().optional().describe("Target a side page instead of the main page."),
+      pageKey: z.string().optional().describe("Default 'main'; ignored with sidePageSlug."),
+      clear: z.boolean().optional().describe("true empties the slot."),
     },
     async ({ slug, slotKey, assetId, assetIds, sidePageSlug, pageKey, clear }) => {
       const body: Record<string, unknown> = { slotKey };
@@ -2102,11 +1934,7 @@ export function registerLpTools(server: McpServer) {
   // ── Read a page's translation group ───────────────────────────────────────
   server.tool(
     "get_landing_page_translations",
-    [
-      "Read the translation group a landing page belongs to — the set of language variants of the same page, linked by a shared group id.",
-      "Returns { slug, languageCode, pathPrefix, translationGroupId, isTranslationSource, variants: [...] }. `variants` lists the OTHER language variants in the group (empty if this page has no translations yet). `pathPrefix` is null for the brand's default language (served at the domain root) and /{languageCode} for every other language.",
-      "Use before create_landing_page_translation to check whether a variant in the target language already exists.",
-    ].join(" "),
+    "Get a landing page's translation group. variants lists the OTHER language versions (empty if none). pathPrefix is null for the brand's default language (domain root), else /{languageCode}. Use before create_landing_page_translation to check whether the target language already exists.",
     {
       slug: z.string().describe("Landing page slug"),
     },
@@ -2119,17 +1947,13 @@ export function registerLpTools(server: McpServer) {
   // ── Create a new language variant ─────────────────────────────────────────
   server.tool(
     "create_landing_page_translation",
-    [
-      "Create a new language variant of a landing page, linked into a shared translation group with the source page.",
-      "This only creates an empty DRAFT page row (correct slug suffix and /{languageCode} path prefix) — it does NOT translate any content. Use the `pullFromSourceUrl` in the response as the next step: an AI-edit call with `pullFromSource: true` that reads the source page's current content, translates it, and applies it as a normal vibe edit (see the landing-page ai-edit tools).",
-      "Fails with 400 if `:slug` is already a translation (not the group's source) — a variant must always be created from the group's actual source page. Fails with 409 if a variant in this language already exists in the group (check get_landing_page_translations first).",
-    ].join(" "),
+    "Create an empty DRAFT language variant of a landing page, in the source's translation group, under /{languageCode}. Does NOT translate. Next, use pullFromSourceUrl from the response: an AI edit with pullFromSource: true (landing page ai-edit tools) reads the source, translates and applies it. 400 if slug is itself a translation (use the group's source page). 409 if that language already exists (check get_landing_page_translations).",
     {
-      slug: z.string().describe("Source landing page slug — the page to create a language variant of"),
+      slug: z.string().describe("Source page slug."),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .describe(
-          `Language of the new variant, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}. Must differ from the source page's own language.`
+          "Must differ from the source page's language."
         ),
     },
     async ({ slug, language }) => {
@@ -2140,21 +1964,16 @@ export function registerLpTools(server: McpServer) {
   // ── Translate a landing page's side pages into a variant ──────────────────
   server.tool(
     "create_side_page_translation",
-    [
-      "Translate a landing page's SIDE pages (pricing, comparison pages, ...) into a language. `slug` is the SOURCE landing page.",
-      "The landing page must already have a variant in the target language (run create_landing_page_translation first). Translated side pages keep the SAME slug and live under the variant (e.g. /cs/pricing).",
-      "Pass exactly one of `sidePageSlugs` or `all`. Translations are created as DRAFTS unless `publish: true` (which publishes only pages whose source is published). Existing translations are skipped (listed in `skipped`) unless `overwrite: true`, which writes a new draft version and deletes nothing. Costs 25 credits per translated page (skipped and failed pages are not charged).",
-      "Runs as a background operation: returns { operationId, variantSlug, language, queued, skipped } — poll operationId with get_job. Language tags (hreflang) between the two versions appear automatically once both are published. Use get_side_page_translations to see status.",
-    ].join(" "),
+    "Translate a landing page's side pages (pricing, comparison, ...). The landing page needs a variant in the target language first (create_landing_page_translation). Same slug, under the variant (e.g. /cs/pricing). Pass exactly one of sidePageSlugs or all. Creates drafts unless publish: true. Existing translations are skipped unless overwrite: true (new draft version, deletes nothing). 25 credits per translated page (skipped/failed free). Returns operationId; poll with get_job. Status: get_side_page_translations.",
     {
       slug: z.string().describe("SOURCE landing page slug"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
-        .describe(`Target language, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}.`),
-      sidePageSlugs: z.array(z.string()).optional().describe("Side-page slugs to translate. Mutually exclusive with `all`."),
-      all: z.boolean().optional().describe("Translate every side page. Mutually exclusive with `sidePageSlugs`."),
-      overwrite: z.boolean().optional().describe("Re-translate pages that already have a translation (writes a new draft version)."),
-      publish: z.boolean().optional().describe("Publish translated pages whose source is published. Default false (drafts)."),
+        .describe("Target language (BCP-47)."),
+      sidePageSlugs: z.array(z.string()).optional().describe("Excludes all."),
+      all: z.boolean().optional().describe("Excludes sidePageSlugs."),
+      overwrite: z.boolean().optional().describe("Re-translate existing translations as new draft version."),
+      publish: z.boolean().optional().describe("Publish pages whose source is published. Default false."),
     },
     async ({ slug, ...body }) => {
       const data = await api.post<unknown>(apiPath`/api/agent/v1/landing-pages/${slug}/side-pages/translations`, body);
@@ -2165,15 +1984,11 @@ export function registerLpTools(server: McpServer) {
   // ── Side-page translation status ──────────────────────────────────────────
   server.tool(
     "get_side_page_translations",
-    [
-      "Show side-page translation status for a landing page in one language.",
-      "Returns { variantSlug, items: [{ slug, name, type, sourcePublished, translated, translatedPublished }] }. `variantSlug` is null if the landing page has no variant in that language yet (use create_landing_page_translation first).",
-    ].join(" "),
+    "Side-page translation status of a landing page in one language: variantSlug plus per-page sourcePublished/translated/translatedPublished. variantSlug null means no variant in that language yet: run create_landing_page_translation first.",
     {
       slug: z.string().describe("SOURCE landing page slug"),
       language: z
-        .enum(SUPPORTED_LANGUAGE_CODES)
-        .describe(`Target language, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}.`),
+        .enum(SUPPORTED_LANGUAGE_CODES),
     },
     async ({ slug, language }) => {
       const data = await api.get<unknown>(

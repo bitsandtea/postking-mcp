@@ -10,7 +10,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, type ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import { compactToolList } from "./compactToolList.js";
+import { LITE_INSTRUCTIONS, createLiteHandlers } from "./lite.js";
 import { setSessionToken } from "./config.js";
 import { log, redactForLog } from "./log.js";
 import { annotationsFor } from "./toolAnnotations.js";
@@ -70,46 +72,79 @@ import { registerPrompts } from "./prompts.js";
 const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "../package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { version: string };
 
-export function createServer(token?: string): McpServer {
+/**
+ * Ceiling on array items plus object members in one tool call's arguments,
+ * checked before schema validation. The widest capped input (500 categorize
+ * updates) is under 5,000; bulk keyword ids have no cap of their own, so this
+ * leaves room for close to 20,000 of them.
+ */
+export const MAX_TOOL_INPUT_ELEMENTS = 20_000;
+
+/**
+ * Sent once per connection. Claude Code cuts anything past 4,096 characters
+ * (test/tool-list-budget.test.ts holds the line).
+ */
+const SERVER_INSTRUCTIONS = `You're connected to PostKing: a hosted platform for social posts, blogs, SEO/GEO, landing pages, visuals, Reddit, billing, and search performance / AI visibility reporting.
+
+## Start every session
+1. \`list_brands\` shows the brands this account can access.
+2. \`set_active_brand(brandId)\` before any brand-scoped call. Over HTTP the choice is kept per connected client across reconnects and token refreshes, not across server restarts. On stdio, or the first time, it isn't set yet.
+3. On "no brand selected" or similar, call \`set_active_brand\` and retry; it isn't a hard failure.
+
+\`brandId\` is optional everywhere except \`set_active_brand\` and defaults to the active brand. \`detail\` is short | medium | full: short is a cheap scan, full is the complete object.
+
+## Auth
+\`health\` works without a valid token and reports the auth state (\`transport\`, \`loggedIn\`, \`tokenSource\`) plus a \`nextStep\`. The auth tools exist on both transports but behave differently:
+- stdio (local): if a tool says "not logged in", call \`login_start\`, show the user the link and code, let them approve in the browser, then call \`login_complete\`. \`logout\` clears the local credential file.
+- HTTP (remote): your MCP client's OAuth flow handles login before any tool call. \`login_start\`/\`login_complete\`/\`logout\` only explain how to reconnect; use \`whoami\` or \`health\` to check the session.
+Never switch transports to fix a connection.
+
+## Async operations: poll, never assume
+- Tools like \`generate_post\` block until done. Read \`content\`/\`variations\` only once \`operationStatus\` is COMPLETED. "RUNNING" past ~60s is a hiccup, not a failure: retry the read, don't resubmit (that wastes credits and creates duplicates).
+- Tools that return an \`operationId\` (most SEO, cluster, brief, article, Reddit-pool and vibe-edit steps): poll \`get_job(operationId)\`, or pass \`wait: true\` where supported, until \`state\` is \`completed\` or \`failed\`.
+- Before generating something that may already exist (e.g. a Reddit pool), check \`list_operations(kind=..., state='completed')\`; regenerating wastes credits.
+
+## Credits
+Generation costs credits. If unsure of the balance, call \`get_credits\` first. Top up with \`billing_topup\`.
+
+## Pitfalls
+- Status filters are exact strings: drafts are \`status='draft'\`, not \`'created'\`. Unknown values are rejected.
+- \`create_post\` requires \`scheduledAt\` (ISO 8601). Omitting it gives a generic "invalid option" error that doesn't name the field.
+- Visuals are never auto-attached: \`generate_post_visual_options\` and \`search_stock_images\` only return candidates; attach one with \`pick_post_visual\`.
+- \`theme\` is free text, not an id. For a reusable theme, register one first with the template/theme creation tool.
+- API keys are scoped; generating content needs a \`write\` key. "Invalid or revoked API key" usually means wrong scope or a rotated key: create a fresh one.
+- "No approval received" (or similar) is your MCP client's own approval prompt going unanswered, on any tool, even read-only ones. It isn't a PostKing, permission or brand problem. Approve it ("always allow" stops repeats) and retry the identical call; changing arguments, brand or login won't help.
+
+## Guided prompts
+Prompts cover common flows end to end: \`getting_started\`, SEO/GEO (seed keywords → clusters → briefs → articles), content weeks, Reddit and landing pages. Prefer them for a first run over guessing the tool order from names.`;
+
+/** `lite` lists only everyday tools plus the helpers that reach the rest (see `lite.ts`). */
+export function createServer(token?: string, { lite = false }: { lite?: boolean } = {}): McpServer {
   const server = new McpServer(
     {
       name: "postking",
       version: pkg.version,
     },
     {
-      instructions: `You're connected to PostKing — a hosted platform for social content, blogs, SEO/GEO, and landing pages. ~270 tools cover the full surface: posts, blogs, SEO, landing pages, visuals, Reddit, billing, search performance / AI visibility reporting, and more.
-
-## Start every session here
-1. Call \`list_brands\` to see which brands this account can access.
-2. Call \`set_active_brand(brandId)\` before any brand-scoped tool call. On the hosted HTTP transport this persists for your logged-in account across reconnects and server restarts, so you usually only need to set it once. On stdio, or the very first time, it isn't set yet.
-3. If a tool returns "no brand selected" or similar, call \`set_active_brand\` and retry — don't treat it as a hard failure.
-
-## Authentication — read this before touching auth tools
-Call \`health\` any time — it needs no valid token and reports local auth state (\`transport\`, \`loggedIn\`, \`tokenSource\`, and a \`nextStep\` telling you exactly what to do).
-This server supports two transports with different auth models, and \`login_start\`/\`login_complete\`/\`whoami\`/\`logout\` are registered on both — but they behave differently:
-- **stdio** (local, spawned by your MCP client): these tools run a real device-authorization flow. If a tool reports "not logged in," call \`login_start\` — it returns a short link and code; show both to the user, have them approve in their browser, then call \`login_complete\` to finish. \`logout\` clears the local credential file.
-- **HTTP (remote, OAuth)**: auth is handled entirely by your MCP client's own OAuth flow (dynamic client registration + PKCE) before any tool call happens, so there's no in-session login step. On this transport \`login_start\`/\`login_complete\`/\`logout\` just explain the OAuth model and how to reconnect/re-authorize instead of running a device flow — call \`whoami\` or \`health\` to check the current session. Don't try to "fix" a stdio connection by switching it to HTTP/OAuth or vice versa; treat the transport your client is configured with as fixed for the session.
-
-## Async operations: always poll, never assume
-Most generation/heavy actions (\`generate_post\`, \`seo_generate_clusters\`, \`seo_write_article\`, \`reddit_generate_pool\`, vibe edits, etc.) return an operation that's still running. Two patterns exist:
-- Tools like \`generate_post\` poll internally and block until done — wait for \`operationStatus: COMPLETED\` in the response before reading \`content\`/\`variations\`. Treat "RUNNING" for more than ~60s as a transient hiccup, not failure — retry the read, don't resubmit (resubmitting wastes credits and creates duplicates).
-- Tools that return an \`operationId\` (most SEO/cluster/brief/article/Reddit-pool steps) need an explicit follow-up: poll \`get_job(operationId)\` (or pass \`wait: true\` where supported) until \`state\` is \`completed\` or \`failed\`. Before generating something that might already exist (e.g. a Reddit pool), check \`list_operations(kind=..., state='completed')\` first — regenerating wastes credits.
-
-## Credits
-Generation costs credits. Call \`get_credits\` before a \`generate_post\`/\`generate_blog_post\`/similar call if you're not sure there's balance — a failed generation due to "insufficient credits" still costs you a wasted round trip. Top up with \`billing_topup\`.
-
-## Common pitfalls worth knowing up front
-- **Status filters are exact strings.** When listing drafts, filter on \`status='draft'\`, not \`'created'\` — the API rejects unrecognized status values.
-- **\`create_post\` requires \`scheduledAt\`** (ISO 8601). Omitting it returns a generic "invalid option" error that doesn't say which field is missing.
-- **Visuals are never auto-attached.** \`generate_post_visual_options\`/\`search_stock_images\` only return candidates — you must call \`pick_post_visual\` explicitly to attach one.
-- **Custom themes are free-text, not IDs.** Pass a descriptive string to \`theme\`, or register one first with the template/theme creation tool if you want it reusable.
-- **API keys are scoped.** Content-generation calls need a \`write\`-scoped key. "Invalid or revoked API key" usually means the active key's scope is wrong or it was rotated — create a fresh one rather than debugging the old one.
-- **A bare "No approval received" (or similar) error is your MCP client's own approval prompt going unanswered** — not a PostKing error, not a permissions/scope problem, and not brand-specific. It can happen on any tool, including read-only ones. Approve the prompt in your client (choosing "always allow" for this connector stops the repeats) and retry the identical call — re-running with different arguments or calling \`set_active_brand\`/re-authenticating will not help.
-
-## Where to go deeper
-This server also exposes guided prompts for common end-to-end flows — \`getting_started\`, and others covering SEO/GEO (seed keywords → clusters → briefs → articles), content weeks, Reddit distribution, and landing pages. Prefer invoking those for a first-time walkthrough of a flow rather than guessing the tool order from names alone.`,
+      maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      instructions: lite ? `${SERVER_INSTRUCTIONS}\n\n${LITE_INSTRUCTIONS}` : SERVER_INSTRUCTIONS,
     }
   );
+
+  // Compact the served tool list. McpServer installs its own tools/list and
+  // tools/call handlers on the first registration, so wrap them on the way in.
+  const setRequestHandler = server.server.setRequestHandler.bind(server.server) as (schema: any, handler: any) => void;
+  const liteHandlers = lite ? createLiteHandlers() : undefined;
+  (server.server as any).setRequestHandler = (schema: any, handler: any) => {
+    let wrapped = handler;
+    if (schema === ListToolsRequestSchema) {
+      const compacted = async (...args: any[]) => compactToolList(await handler(...args));
+      wrapped = liteHandlers ? liteHandlers.list(compacted) : compacted;
+    } else if (schema === CallToolRequestSchema && liteHandlers) {
+      wrapped = liteHandlers.call(handler);
+    }
+    setRequestHandler(schema, wrapped);
+  };
 
   // Per-session token store — resolved by `config.getToken()`.
   setSessionToken(server, token ?? null);

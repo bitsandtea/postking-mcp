@@ -4,7 +4,7 @@ import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { detailParam, projectList, type Projector } from "../../detail.js";
 import { brandDashboardUrl } from "../../links.js";
-import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../../languages.js";
+import { SUPPORTED_LANGUAGE_CODES } from "../../languages.js";
 import { apiPath, apiQuery } from "../../apiPath.js";
 
 /**
@@ -53,20 +53,17 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 6e2. List SEO results ─────────────────────────────────────────────────
   server.tool(
     "seo_list_results",
-    [
-      "List the 'Generated Results' (blog articles + side pages + comparisons) the SEO/GEO pipeline has produced — mirrors the dashboard Results tab. Includes BOTH draft and published items. Use kind to filter. This is the canonical 'what content has been generated' list — prefer it over reconstructing results from briefs.",
-      `Multilingual brands: pass \`language\` (${LANGUAGE_CODE_LIST_TEXT}) to filter to one language's results; omit to see every configured language's results mixed together.`,
-    ].join(" "),
+    "List content the SEO/GEO pipeline produced (blog articles, side pages, comparisons), drafts and published. Canonical list of generated content; prefer it over reconstructing from briefs.",
     {
-      kind: z.enum(["all", "blog", "side_page", "comparison"]).optional().default("all").describe("Kind of result to filter by"),
-      status: z.string().optional().describe("CSV of statuses to filter by"),
-      limit: z.number().int().min(1).max(200).optional().default(50).describe("Page size (default 50, max 200)"),
-      cursor: z.string().optional().describe("Pagination cursor from a previous page"),
+      kind: z.enum(["all", "blog", "side_page", "comparison"]).optional().default("all"),
+      status: z.string().optional().describe("Comma-separated statuses"),
+      limit: z.number().int().min(1).max(200).optional().default(50),
+      cursor: z.string().optional().describe("From previous page"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Filter to results in this content language (${LANGUAGE_CODE_LIST_TEXT}). Omit to see every configured language's results mixed together.`
+          "Filter by content language. Omit for all languages mixed."
         ),
       detail: detailParam("short"),
       brandId: brandOpt,
@@ -125,11 +122,7 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 8. Gap analysis ──────────────────────────────────────────────────────
   server.tool(
     "seo_gap",
-    [
-      "Identify content gaps — topics the brand's competitors cover but the brand doesn't.",
-      "Returns short detail by default: {id?, topic?, keyword?} labels only per gap.",
-      "Use detail=\"medium\" for compact gaps (+ searchVolume, difficulty, competitorDomains) or detail=\"full\" for the raw API response.",
-    ].join(" "),
+    "Find content gaps: topics competitors cover but the brand doesn't. detail=medium adds searchVolume, difficulty, competitorDomains.",
     {
       detail: detailParam("short"),
       brandId: brandOpt,
@@ -165,18 +158,13 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 8b. Cannibalization audit report ─────────────────────────────────────
   server.tool(
     "seo_cannibalization_report",
-    [
-      "Read-only audit — zero writes, zero credits. Groups the brand's EXISTING published articles that look like near-duplicates (embedding similarity + shared Google Search Console queries) and proposes a canonical `winnerArticleId` per group plus a per-loser `proposedAction` ('keep' | 'merge' | 'noindex_only' | 'manual_review').",
-      "Use this to find and clean up cannibalization that already happened, as opposed to seo_check_cannibalization which prevents NEW duplicates before writing.",
-      "Response: { brandId, generatedAt, articleCount, groups: [{ groupId, winnerArticleId, members: [{articleId, title, slug, url?, status, wordCount, postDate, updatedAt, gscClicks?, gscQueries?, isWinner, proposedAction, reason, similarityToWinner?}], maxSimilarity, hasGscOverlap }], signals: { embedding, gsc } }.",
-      "`signals` tells you which detection methods were actually available for this run (e.g. `gsc: false` means no Search Console connection, so grouping relied on embedding similarity alone).",
-    ].join(" "),
+    "Read-only, free. Finds near-duplicates among already published articles (embedding similarity + shared Search Console queries). Returns groups with winnerArticleId (proposed canonical) and members with a proposedAction each (keep, merge, noindex_only, manual_review). signals shows which detection ran (gsc:false = no Search Console, embeddings only). To prevent new duplicates before writing, use seo_check_cannibalization.",
     {
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Filter the audit to one content language (${LANGUAGE_CODE_LIST_TEXT}). Omit to audit every configured language's articles together.`
+          "Audit one content language. Omit for all languages together."
         ),
       brandId: brandOpt,
     },
@@ -195,13 +183,9 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 9. Competitor diff ────────────────────────────────────────────────────
   server.tool(
     "seo_competitor",
-    [
-      "Compare the brand's keyword coverage against a competitor domain.",
-      "Returns short detail by default: bucket totals only {overlapping: {total}, brandUnique: {total}, competitorOnly: {total}}.",
-      "Use detail=\"medium\" for capped keyword lists (up to 50 per bucket) or detail=\"full\" for the raw API response.",
-    ].join(" "),
+    "Compare the brand's keyword coverage with a competitor domain. Buckets: overlapping, brandUnique, competitorOnly. short = totals only; medium = up to 50 keywords per bucket.",
     {
-      competitorDomain: z.string().describe("Competitor domain, e.g. 'competitor.com'"),
+      competitorDomain: z.string().describe("e.g. 'competitor.com'"),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -244,21 +228,18 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 11. Publish ───────────────────────────────────────────────────────────
   server.tool(
     "seo_publish_article",
-    [
-      "Step 10. Publish or schedule a roadmap-generated article to a publication.",
-      "Free-tier choke point — may return FREE_CAP_REACHED with a checkoutUrl.",
-    ].join(" "),
+    "Step 10. Publish or schedule a roadmap-generated article to a publication. On free tier may return FREE_CAP_REACHED with a checkoutUrl.",
     {
-      articleId: z.string().describe("Blog article ID"),
-      publicationId: z.string().optional().describe("Target publication ID"),
+      articleId: z.string(),
+      publicationId: z.string().optional(),
       scheduledAt: z
         .string()
         .optional()
-        .describe("ISO 8601 datetime to schedule; omit to publish now"),
+        .describe("ISO 8601. Omit to publish now."),
       connectionIds: z
         .array(z.string())
         .optional()
-        .describe("External publishing-connection IDs (WordPress, Medium, ...)"),
+        .describe("External publishing connection ids (WordPress, Medium, ...)"),
       brandId: brandOpt,
     },
     async ({ articleId, publicationId, scheduledAt, connectionIds, brandId }) => {
@@ -274,30 +255,22 @@ export function registerSeoResultsTools(server: McpServer) {
   // ── 12. Auto-assign side-page CTAs to blog articles (post-publish) ────────
   server.tool(
     "seo_auto_assign_cta",
-    [
-      "Optional capstone step — runs AFTER blog articles are published.",
-      "Auto-suggests a published side-page CTA for each blog article in the batch by matching the article's keywords (cluster + tags + title) against the brand's published side pages, then writes the result to BlogArticle.sidePageInfo (header + ctaText + ctaButtonText + ctaHref).",
-      "Defaults are safe to re-run: skips blogs that already have a CTA (`overwriteExisting=false`) and skips Webflow-synced blogs (`skipWebflowSynced=true`) since CTA edits don't push back to Webflow.",
-      "Synchronous — returns `{ updated, skipped, errors, total, results: [{blogId, status, sidePageId?, sidePageSlug?}] }` directly; no polling needed.",
-      "Pass `blogIds: \"all\"` to process every blog for the brand, or a list of up to 50 blog IDs.",
-      "Hard cap of 50 blogs per call. For brands with more uncovered blogs, batch your `blogIds` arrays in groups of 50.",
-      "The matcher uses keywords today; reusing an existing CTA header/ctaText body as a matching signal is a planned enhancement.",
-    ].join(" "),
+    "Optional last step after blogs are published: matches each article's keywords to published side pages and writes a CTA onto the article. Skips blogs with a CTA and Webflow-synced ones by default (edits don't push back to Webflow). Synchronous; returns counts and per-blog results. Max 50 ids per call; batch larger sets.",
     {
       blogIds: z
         .union([
           z.array(z.string().min(1)).min(1).max(50),
           z.literal("all"),
         ])
-        .describe("Blog article IDs to process, or the literal \"all\" for every blog in the brand"),
+        .describe(`Up to 50 blog ids, or "all".`),
       overwriteExisting: z
         .boolean()
         .optional()
-        .describe("Overwrite blogs that already have a sidePageInfo CTA (default false)"),
+        .describe("Replace existing CTAs (default false)."),
       skipWebflowSynced: z
         .boolean()
         .optional()
-        .describe("Skip blogs with externalProvider=webflow (default true)"),
+        .describe("Default true."),
       brandId: brandOpt,
     },
     async ({ blogIds, overwriteExisting, skipWebflowSynced, brandId }) => {

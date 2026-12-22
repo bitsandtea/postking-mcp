@@ -29,10 +29,7 @@ function unwrapAccounts(data: unknown): Row[] {
 export function registerSocialTools(server: McpServer) {
   server.tool(
     "check_social_accounts",
-    [
-      "List the brand's social accounts with their health: every active account, INCLUDING ones that need a reconnect (status token_expired | sync_failing | disconnected | session_invalid). Check `status` before posting — only `connected` accounts can publish; for others call generate_connect_link to reconnect.",
-      "Returns accountId (use it with social_account_history / social_post_performance), platform, type (personal | company | page), handle, status. detail=medium adds name, followers, lastSyncAt, statusSince, metricsStatus (ok | sync_failing | not_collected: whether post metrics are syncing, separate from `status`) metricsError and metricsStaleSince (when metrics stopped updating, if older than ~30 days); detail=full adds lastError, metricsAvailable (which metrics the platform reports: followers, postImpressions, pageImpressions, pageEngagements), connectedAt and isDefaultForPlatform. For metrics use social_performance.",
-    ].join(" "),
+    "List the brand's social accounts and health, including ones needing reconnect. Only status 'connected' can publish; for token_expired, sync_failing, disconnected or session_invalid call generate_connect_link. Check before posting. Returns accountId (for social_account_history, social_post_performance), platform, type (personal|company|page), handle, status. detail=medium adds name, followers, lastSyncAt, statusSince, metricsStatus (ok|sync_failing|not_collected: metric syncing, separate from status), metricsError, metricsStaleSince; full adds lastError, metricsAvailable, connectedAt, isDefaultForPlatform. For metrics use social_performance.",
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       detail: detailParam("short"),
@@ -52,13 +49,12 @@ export function registerSocialTools(server: McpServer) {
 
   server.tool(
     "generate_connect_link",
-    "Generate a browser link for connecting a social media account. It is a normal PostKing sign-in link: the user signs in (or is already signed in), lands on the connect-accounts page, and the platform's OAuth starts there. It does not log anyone in by itself, so it works only for the account owner and can be opened more than once. Share the `url` with the user and let them finish the connection in their browser. Returns { url, authUrl, brandId, platform }.",
+    "Get a browser link for connecting a social account. Give the url to the user to finish in their browser. It doesn't log anyone in: the account owner must be signed in to PostKing. Reusable.",
     {
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       platform: z
         .enum(["linkedin", "x", "instagram", "threads", "facebook", "tiktok", "youtube"])
-        .optional()
-        .describe("Target social platform for the connect link"),
+        .optional(),
     },
     async ({ brandId, platform }) => {
       const id = requireBrandId(brandId);

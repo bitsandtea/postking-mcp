@@ -66,11 +66,13 @@ describe("agent update tools", () => {
   it("descriptions teach the loop and the honesty and approval rules", () => {
     expect(descriptions.get("agent_updates_list")).toContain("agent_update_get");
     expect(descriptions.get("agent_update_get")).toContain("normal approvals");
-    expect(descriptions.get("agent_update_reply")).toContain("truthfully");
-    expect(descriptions.get("agent_update_reply")).toContain("what you skipped or refused and why");
-    expect(descriptions.get("agent_update_reply")).toContain("You do not choose the state");
-    expect(descriptions.get("agent_update_reply")).toContain("send another reply");
-    expect(descriptions.get("agent_update_reply")).toContain("No secrets");
+    expect(descriptions.get("agent_update_reply")).toContain("decides the state; you don't choose it");
+    expect(descriptions.get("agent_update_reply")).toContain("send a clearer reply");
+    const reply = (captured.get("agent_update_reply")!.reply as z.ZodTypeAny).description;
+    expect(reply).toContain("Truthfully");
+    expect(reply).toContain("what you skipped or refused and why");
+    expect(reply).toContain("Never claim unapplied work");
+    expect(reply).toContain("No secrets");
   });
 
   it("annotations: list and get read-only, reply a non-destructive write", () => {

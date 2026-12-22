@@ -15,10 +15,10 @@ const anyPlatformEnum = z.enum(["linkedin", "x", "medium"]);
 const statusEnum = z.enum(["generating", "draft", "ready", "published", "failed"]);
 
 const imageRefShape = {
-  assetId: z.string().min(1).nullable().optional().describe("Id of an image asset in this brand's library (list_assets); the URL is resolved server-side. Null/omitted keeps the existing slot (only alt/caption change), so empty slots stay empty."),
+  assetId: z.string().min(1).nullable().optional().describe("Image asset id from list_assets. Null/omitted keeps the existing slot (only alt/caption change)."),
   alt: z.string().optional(),
   caption: z.string().optional(),
-  prompt: z.string().optional().describe("Generation prompt stored for this slot (blank = keep the stored one)."),
+  prompt: z.string().optional().describe("Stored generation prompt; blank keeps current."),
 };
 
 type Img = { marker?: number; url?: string | null; alt?: string; caption?: string; prompt?: string | null } | null | undefined;
@@ -124,23 +124,16 @@ export function registerSocialArticleTools(server: McpServer) {
   // ── Generate (async) ──────────────────────────────────────────────────────
   server.tool(
     "generate_social_article",
-    [
-      "Generate a long-form LinkedIn (Pulse) or X article, written fresh in that platform's style. TEXT ONLY: the article comes with empty image slots (a cover plus 2-5 inline), each carrying a prompt.",
-      "LinkedIn: 1,200-2,500 words, first-person expert voice, keyword-front-loaded title (it becomes the Pulse URL slug). Pulse articles are indexed by Google and cited by AI answer engines, so this is an SEO/GEO play. X: 800-2,000 words, punchy short paragraphs, hook title, reach-oriented (not reliably indexed).",
-      "Source: pass `topic`, or `seoBriefId` (its keyword and outline guide the piece), or `sourceBlogArticleId`. A blog article is RESEARCH INPUT ONLY (facts, citations) — the article is written fresh with a different angle and structure, never a rewrite of the blog. Never paste a blog verbatim into LinkedIn: it can outrank the brand's own blog.",
-      "There is NO publishing API. The result is a paste kit: get_social_article returns title, subtitle, body (HTML and markdown with [Image N] markers), cover and inline image URLs, and a teaser post. The user pastes it into the LinkedIn/X editor themselves, then you call update_social_article with `publishedUrl`.",
-      "Credit cost: 25 credits, text only. Images are not generated through this tool: users can generate images in the PostKing dashboard, or pick existing brand assets via update_social_article (coverImage / inlineImages, free).",
-      "Async — returns { articleId, operationId }. Poll get_job(operationId, wait: true) until state is 'completed', then call get_social_article.",
-    ].join(" "),
+    "Write a new long-form LinkedIn (Pulse) or X article in that platform's style. Text only, 25 credits; returns a cover slot and inline image slots, empty. LinkedIn: 1,200-2,500 words, expert voice, indexed by Google and AI answer engines. X: 800-2,000 words, punchy, reach-oriented, not reliably indexed.\nSource: topic, seoBriefId or sourceBlogArticleId. A blog is research input only; never paste a blog verbatim into LinkedIn.\nNo publishing API: get_social_article returns title, body, image URLs and a teaser post; the user pastes them in, then call update_social_article with publishedUrl. For images, use the PostKing dashboard or existing assets via update_social_article (coverImage / inlineImages, free).\nAsync: returns articleId and operationId; poll get_job(operationId, wait: true), then get_social_article.",
     {
-      platform: platformEnum.describe('"linkedin" (Pulse article, SEO-oriented) or "x" (X Article, reach-oriented).'),
-      topic: z.string().min(1).optional().describe("What the article is about. Required unless sourceBlogArticleId or seoBriefId is given."),
-      sourceBlogArticleId: z.string().optional().describe("Existing blog article id (list_blogs). Used as RESEARCH INPUT ONLY (facts, citations): the article is written fresh in the platform's style, never rewritten from the blog text."),
-      seoBriefId: z.string().optional().describe("SEO brief id (seo_list_briefs): its keyword and outline guide the article."),
-      targetKeyword: z.string().optional().describe("LinkedIn only: keyword front-loaded in the title (it becomes the Pulse URL slug)."),
-      voiceProfileId: z.string().optional().describe("Voice profile id (list_voices) to apply to the draft."),
-      imageCount: z.number().int().min(2).max(5).optional().describe("Inline image slots, 2 to 5 (default 3), plus a cover slot. Slots start empty; images bill separately (30 credits each) when generated."),
-      language: languageParam("Applies to this article only."),
+      platform: platformEnum.describe(""),
+      topic: z.string().min(1).optional().describe("Required unless sourceBlogArticleId or seoBriefId is given."),
+      sourceBlogArticleId: z.string().optional().describe("From list_blogs. Research input only (facts, citations), not rewritten."),
+      seoBriefId: z.string().optional().describe("From seo_list_briefs. Its keyword and outline guide the article."),
+      targetKeyword: z.string().optional().describe("LinkedIn only: front-loaded in the title (becomes the URL slug)."),
+      voiceProfileId: z.string().optional().describe("From list_voices."),
+      imageCount: z.number().int().min(2).max(5).optional().describe("Inline image slots (default 3), plus a cover. Images cost 30 credits each when generated."),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: brandOpt,
     },
     async ({ brandId, ...body }) => {
@@ -164,14 +157,9 @@ export function registerSocialArticleTools(server: McpServer) {
   // ── Get (with paste kit) ──────────────────────────────────────────────────
   server.tool(
     "get_social_article",
-    [
-      "Get one LinkedIn/X/Medium article by id, plus a paste kit: title, subtitle, bodyHtml, bodyMarkdown (with [Image N] markers), cover and inline image URLs (+ alt/caption), teaser post, and the editor URL.",
-      "There is no publishing API — present the kit to the user to paste into the LinkedIn/X editor, then call update_social_article with `publishedUrl` once it is live.",
-      "If status is 'generating', poll get_job with the article's operationId; 'failed' carries an `error`.",
-      "Medium versions (made by rewrite_for_medium or send_to_medium) also carry a compact `rewriteReport` in the kit: title options, tags, what needs the author's input, changes, words kept, failed checks. Review it with the user before send_to_medium; the editor is https://medium.com/new-story and the user presses Send in the PostKing extension to make the draft.",
-    ].join(" "),
+    "Get a LinkedIn/X/Medium article plus a paste kit (title, subtitle, bodyHtml, bodyMarkdown with [Image N] markers, image URLs with alt/caption, teaser post, editor URL). No publishing API: have the user paste it into the LinkedIn/X editor, then call update_social_article with publishedUrl once live. If status is 'generating', poll get_job with the article's operationId; 'failed' carries error. Medium versions (from rewrite_for_medium or send_to_medium) add rewriteReport (title options, tags, needed author input, changes, words kept, failed checks): review with the user before send_to_medium. Medium editor: https://medium.com/new-story; the user presses Send in the PostKing extension to make the draft.",
     {
-      articleId: z.string().describe("Social article ID"),
+      articleId: z.string(),
       brandId: brandOpt,
     },
     async ({ articleId, brandId }) => {
@@ -201,14 +189,10 @@ export function registerSocialArticleTools(server: McpServer) {
   // ── List ──────────────────────────────────────────────────────────────────
   server.tool(
     "list_social_articles",
-    [
-      "List the brand's LinkedIn/X/Medium long-form articles, optionally filtered by platform and status. platform 'medium' lists the Medium versions of blog articles (rewrite or as-is).",
-      "short {id,platform,title,status}; medium adds wordCount, targetKeyword, publishedUrl, createdAt, metrics; full = raw (includes bodies). Use get_social_article for the paste kit.",
-      "Each article has a `metrics` field, always null today: PostKing does not collect views or reactions from LinkedIn Pulse / X articles (the response's `metricsNote` says so) — null means not collected, not zero. Do not report article performance from this tool.",
-    ].join(" "),
+    "List LinkedIn/X/Medium long-form articles; medium = Medium versions of blog articles. Use get_social_article for the paste kit. detail full includes bodies. metrics is always null: views/reactions are not collected (not zero). Don't report performance from this tool.",
     {
-      platform: anyPlatformEnum.optional().describe("Filter by platform."),
-      status: statusEnum.optional().describe("Filter by status."),
+      platform: anyPlatformEnum.optional().describe(""),
+      status: statusEnum.optional().describe(""),
       sourceBlogArticleId: z.string().optional().describe("Only articles made from this blog article (list_blogs)."),
       detail: detailParam("short"),
       brandId: brandOpt,
@@ -231,26 +215,21 @@ export function registerSocialArticleTools(server: McpServer) {
 
   server.tool(
     "update_social_article",
-    [
-      "Edit a LinkedIn/X/Medium article, or record that it was published. Medium versions can be edited the same way (title, subtitle, bodyHtml) and set to status 'ready' (see also send_to_medium); the Medium draft itself is made by the PostKing extension.",
-      "After the user pastes the article into LinkedIn/X, call this with `publishedUrl` — setting it marks the article published (feeds the AI-visibility probe and the teaser post).",
-      "bodyHtml allows only h2, h3, p, strong, em, ul, ol, li, blockquote, a, br (Medium versions also pre and code); keep image placeholders as <p data-image-marker=\"N\"></p>. coverImage swaps the cover for a brand asset (null clears it); inlineImages replaces the full inline list and every marker must exist as a placeholder in bodyHtml.",
-      "Editing is free. Empty image slots can be filled with a brand asset here, or users can generate images in the PostKing dashboard.",
-    ].join(" "),
+    "Edit a LinkedIn/X/Medium article, or record publication. After the user pastes it into LinkedIn/X, call with publishedUrl (marks it published). Medium versions: edit the same way and set status 'ready' (see send_to_medium; the PostKing extension makes the Medium draft). Free. Empty image slots can be filled with a brand asset here, or users generate images in the dashboard.",
     {
       articleId: z.string().describe("Social article ID"),
       title: z.string().min(1).optional(),
       subtitle: z.string().nullable().optional(),
-      bodyHtml: z.string().optional().describe('Allowed tags only: h2, h3, p, strong, em, ul, ol, li, blockquote, a, br. Keep image placeholders as <p data-image-marker="N"></p>. Anything else is stripped.'),
-      teaserPost: z.string().nullable().optional().describe("Companion post to share the article. On X articles this is the caption posted with the article (max 256 characters, plain text)."),
+      bodyHtml: z.string().optional().describe(`Only h2, h3, p, strong, em, ul, ol, li, blockquote, a, br (Medium also pre, code); other tags are stripped. Keep image placeholders as <p data-image-marker="N"></p>.`),
+      teaserPost: z.string().nullable().optional().describe("Companion post sharing the article. On X it is the article's caption (max 256 chars, plain text)."),
       targetKeyword: z.string().nullable().optional(),
-      publishedUrl: z.string().url().nullable().optional().describe("Live URL after pasting the article into LinkedIn / X / Medium. Setting it marks the article published."),
+      publishedUrl: z.string().url().nullable().optional().describe("Live URL after pasting. Marks the article published."),
       status: z.enum(["draft", "ready", "published"]).optional(),
-      coverImage: z.object(imageRefShape).nullable().optional().describe("Swap the cover for a brand asset; null clears it. Empty slots are kept as-is."),
+      coverImage: z.object(imageRefShape).nullable().optional().describe("Swap cover for a brand asset; null clears it."),
       inlineImages: z
         .array(z.object({ marker: z.number().int().min(1), ...imageRefShape }))
         .optional()
-        .describe('Replaces the full inline image list. Every marker must exist as <p data-image-marker="N"></p> in bodyHtml.'),
+        .describe("Replaces the full inline image list. Every marker must exist as a placeholder in bodyHtml."),
       brandId: brandOpt,
     },
     async ({ articleId, brandId, ...patch }) => {

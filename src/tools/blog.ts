@@ -4,9 +4,8 @@ import { api, ApiError } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { linkRelParam, redirectNote, redirectToParam, robotsParam, extractRedirect, withRedirectTo } from "../redirect-shared.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
-import { languageParam, SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT } from "../languages.js";
+import { languageParam, SUPPORTED_LANGUAGE_CODES } from "../languages.js";
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../cannibalizationGuard.js";
-import { etaFor } from "../etas.js";
 import { blogCtaEntryShape } from "./blog-ctas.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
@@ -84,13 +83,13 @@ export function registerBlogTools(server: McpServer) {
   // ── List publications & articles ──────────────────────────────────────────
   server.tool(
     "list_blogs",
-    "LIST tool. Even detail='full' OMITS article bodies (kept bounded) — to read an article's content, call get_blog_article. The number of rows is controlled by `limit` (default 50, max 200), NOT by `detail`; for a 'full list' of titles, raise `limit` and keep detail='short', and page past 200 with `offset`. On a brand publishing in more than one language (see get_brand_languages), publications and articles both carry `languageCode` — check it before generating into a publication, since two publications with the same brand can differ only by language.",
+    "List blog publications and articles. No article bodies even with detail='full'; use get_blog_article. Row count is set by limit, not detail: for a full title list raise limit, keep detail short, page past 200 with offset. Multilingual brands: check languageCode before generating into a publication, as two can differ only by language.",
     {
-      status: z.enum(["draft", "published"]).optional().describe("Filter articles by status"),
-      updatedSince: z.string().optional().describe("ISO-8601 timestamp; only articles updated at or after this. For incremental sync prefer list_content_changes."),
+      status: z.enum(["draft", "published"]).optional(),
+      updatedSince: z.string().optional().describe("ISO-8601; only articles updated at or after. For incremental sync prefer list_content_changes."),
       detail: detailParam("short"),
       limit: z.number().int().min(1).max(200).default(50),
-      offset: z.number().int().min(0).default(0).describe("Articles to skip, for paging (pair with limit)"),
+      offset: z.number().int().min(0).default(0).describe("Articles to skip, for paging."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ status, updatedSince, detail, limit, offset, brandId }) => {
@@ -188,29 +187,26 @@ export function registerBlogTools(server: McpServer) {
   // ── Create publication ────────────────────────────────────────────────────
   server.tool(
     "create_publication",
-    [
-      "Create a new blog publication (the container that articles live under). Returns a publicationId needed for generate_blog_post.",
-      `Optional languageCode sets this publication's language, as a BCP-47 code — one of: ${LANGUAGE_CODE_LIST_TEXT}. Omit to default to the brand's configured content language. If supplied, it must already be enabled on the brand's language roster (check with get_brand_languages, enable with add_brand_language first) — an un-enabled code is rejected with a 403.`,
-    ].join(" "),
+    "Create a blog publication (container for articles). Returns publicationId, needed by generate_blog_post.",
     {
-      title: z.string().describe("Publication name, e.g. 'My Blog'"),
+      title: z.string().describe("Publication name"),
       description: z.string().optional(),
       layout: z.string().optional(),
       languageCode: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Language for this new publication, as a BCP-47 code. One of: ${LANGUAGE_CODE_LIST_TEXT}. Omit to default to the brand's configured content language. Must already be enabled on the brand's language roster (get_brand_languages / add_brand_language) — an un-enabled code returns 403.`
+          "Default: brand's content language. Must be enabled on the brand (get_brand_languages / add_brand_language) else 403."
         ),
       hostingMode: z
         .enum(["postking", "self_hosted", "external"])
         .optional()
-        .describe("'postking' (default), 'self_hosted' (you render the blog with your own app against /api/blog-posts?blogId=<publicationId>) or 'external' (your own site serves it; PostKing only emits URLs from siteBaseUrl + patterns, no domain may be connected). Can be changed later with set_publication_hosting_mode."),
-      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) the publication's public URLs are built on, e.g. https://linkmatch.com. Overrides the connected-domain base and is honoured with no domain for hostingMode 'external'. null clears."),
-      articlePattern: z.string().nullable().optional().describe("Article path pattern; tokens {slug} (required), {category}, {lang}. E.g. '/blog/{category}/{slug}/'. Trailing slash follows the pattern. Default '{pathPrefix}/{slug}'. null clears."),
-      categoryPattern: z.string().nullable().optional().describe("Category hub path pattern with {category}, e.g. '/blog/{category}/'. Must not be able to match the same URL as articlePattern. Default derived from articlePattern. null clears."),
-      uncategorizedSegment: z.string().nullable().optional().describe("Path segment substituted for {category} on articles with no category. Default 'uncategorized'. null clears."),
-      trailingSlash: z.boolean().optional().describe("Convenience toggle: true makes article and category URLs end with \"/\", false removes it (default off, slashless). Rewrites the stored articlePattern (and categoryPattern when set); with no articlePattern, true materializes '{pathPrefix}/{slug}/'. Combine with articlePattern to set both at once."),
+        .describe("postking (default); self_hosted = your app renders via /api/blog-posts?blogId=<publicationId>; external = your own site serves it (no domain connected, URLs from siteBaseUrl + patterns). Change later with set_publication_hosting_mode."),
+      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) for public URLs, e.g. https://example.com. Overrides connected domain. null clears."),
+      articlePattern: z.string().nullable().optional().describe("Tokens {slug} (required), {category}, {lang}, e.g. '/blog/{category}/{slug}/'. Default '{pathPrefix}/{slug}'. null clears."),
+      categoryPattern: z.string().nullable().optional().describe("Category hub path with {category}, e.g. '/blog/{category}/'. Must not match the same URL as articlePattern. Default derived from it. null clears."),
+      uncategorizedSegment: z.string().nullable().optional().describe("{category} value for uncategorized articles. Default 'uncategorized'. null clears."),
+      trailingSlash: z.boolean().optional().describe("true = article and category URLs end with '/' (default false). Rewrites the stored patterns."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ title, description, layout, languageCode, hostingMode, siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash, brandId }) => {
@@ -240,54 +236,54 @@ export function registerBlogTools(server: McpServer) {
   // MAX_CTA_DESTINATIONS/MAX_CTA_DESTINATION_LABEL/MAX_CTA_DESTINATION_DESCRIPTION) —
   // every field is required per entry; this is a full-replace ordered list, not a patch.
   const ctaDestinationShape = z.object({
-    id: z.string().min(1).describe("Client-generatable stable id (cuid2-ish) — keep the same id across edits/reorders of an existing destination; make up a new one for a new destination."),
-    label: z.string().min(1).max(80).describe("Short human name, e.g. \"Book a demo\" — also the target name the CTA generator's copy is written around."),
-    url: z.string().min(1).describe("Absolute http(s) URL, or a site-relative path starting with \"/\". Protocol-relative (\"//host\") and non-http schemes are rejected."),
-    description: z.string().min(1).max(400).describe("What this destination is/does and who it's for — this is the text the CTA generator's relevance pick matches against."),
-    tier: z.enum(["primary", "secondary", "tertiary"]).describe("How hard to push this destination. \"primary\" is the money link and owns the end-anchored CTA; \"secondary\" is preferred for in-article section CTAs; \"tertiary\" is used sparingly, as the last resort on both selection ladders."),
-    enabled: z.boolean().describe("Disabled entries are kept for later but never picked by the generator."),
+    id: z.string().min(1).describe("Stable id: keep when editing, new for new entries."),
+    label: z.string().min(1).max(80).describe(`Short name, e.g. "Book a demo".`),
+    url: z.string().min(1).describe(`Absolute http(s) URL or path starting with "/". No "//host".`),
+    description: z.string().min(1).max(400).describe("What it is and for whom; used to pick relevant CTAs."),
+    tier: z.enum(["primary", "secondary", "tertiary"]).describe("primary = main money link, owns end CTA; secondary = preferred for section CTAs; tertiary = last resort."),
+    enabled: z.boolean().describe("false = kept but never picked."),
   }).strict();
   const ctaSettingsShape = z.object({
-    defaultCtaCount: z.number().int().min(0).max(6).optional().describe("0-6. How many CTAs to auto-generate per article at persist time."),
-    autoGenerate: z.boolean().optional().describe("Whether persist-time auto-CTA-generation runs at all."),
-    sectionCtaStyle: z.enum(["strong", "light"]).optional().describe("Visual style stamped onto generated after_h2 section CTAs. The end-anchored CTA (when one is generated) is always \"strong\" regardless of this setting. Server default \"light\"."),
+    defaultCtaCount: z.number().int().min(0).max(6).optional().describe("CTAs auto-generated per article."),
+    autoGenerate: z.boolean().optional().describe("Turn auto CTA generation on/off."),
+    sectionCtaStyle: z.enum(["strong", "light"]).optional().describe("Style of after_h2 CTAs; end CTA is always strong."),
   }).strict().describe("Any omitted sub-field keeps its current/default value — this is a merge, not a full replace, of the settings object itself.");
 
   server.tool(
     "update_publication",
-    "Update an existing blog publication's metadata — title, description, domain/routing config, layout, public URL settings (siteBaseUrl, articlePattern like '/blog/{category}/{slug}/', categoryPattern, uncategorizedSegment, trailingSlash toggle; hostingMode 'external' for headless sites that serve content themselves), CTA configuration, or the publication's default author (defaultAuthorId). Only the fields you pass are changed (partial update). Distinct from create_publication (which creates a new one). publicationId comes from list_publications or list_blogs.",
+    "Partial update of an existing blog publication (metadata, domain/routing, layout, public URL patterns, CTA config, default author). Only passed fields change. To create one use create_publication.",
     {
-      publicationId: z.string().describe("Blog publication ID (from list_publications or list_blogs)"),
+      publicationId: z.string().describe("From list_publications or list_blogs."),
       title: z.string().optional(),
-      description: z.string().optional().describe("Publication description / tagline"),
-      domainId: z.string().optional().describe("Custom domain ID to route this publication under"),
+      description: z.string().optional().describe("Publication tagline."),
+      domainId: z.string().optional().describe("Custom domain ID to route under."),
       routingType: z.string().optional(),
       pathPrefix: z.string().optional(),
       layout: z.string().optional(),
       hostingMode: z
         .enum(["postking", "self_hosted", "external"])
         .optional()
-        .describe("'postking' (default, PostKing serves the blog), 'self_hosted' (you render it with your own app against the public /api/blog-posts?blogId=<publicationId> API) or 'external' (your own site serves it; PostKing only emits URLs, no domain may be connected). Must match the connected domain's hostingMode, else 409 hosting_mode_mismatch. See set_publication_hosting_mode."),
-      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) the publication's public URLs are built on, e.g. https://linkmatch.com. Overrides the connected-domain base and is honoured with no domain for hostingMode 'external'. null clears."),
-      articlePattern: z.string().nullable().optional().describe("Article path pattern; tokens {slug} (required), {category}, {lang}. E.g. '/blog/{category}/{slug}/'. Trailing slash follows the pattern. Default '{pathPrefix}/{slug}'. null clears."),
-      categoryPattern: z.string().nullable().optional().describe("Category hub path pattern with {category}, e.g. '/blog/{category}/'. Must not be able to match the same URL as articlePattern. Default derived from articlePattern. null clears."),
-      uncategorizedSegment: z.string().nullable().optional().describe("Path segment substituted for {category} on articles with no category. Default 'uncategorized'. null clears."),
-      trailingSlash: z.boolean().optional().describe("Convenience toggle: true makes article and category URLs end with \"/\", false removes it (default off, slashless). Rewrites the stored articlePattern (and categoryPattern when set); with no articlePattern, true materializes '{pathPrefix}/{slug}/'. Combine with articlePattern to set both at once."),
+        .describe("postking (default, PostKing serves), self_hosted (your app renders via public /api/blog-posts?blogId=<publicationId>), external (your site serves; PostKing only emits URLs, no domain allowed). Must match the connected domain's mode, else 409. See set_publication_hosting_mode."),
+      siteBaseUrl: z.string().nullable().optional().describe("https origin (optional path) for public URLs, e.g. https://linkmatch.com. Overrides the domain base; works without a domain when external. null clears."),
+      articlePattern: z.string().nullable().optional().describe("Tokens {slug} (required), {category}, {lang}. E.g. /blog/{category}/{slug}/. Trailing slash follows pattern. Default {pathPrefix}/{slug}. null clears."),
+      categoryPattern: z.string().nullable().optional().describe("Category hub path with {category}, e.g. /blog/{category}/. Must not match the same URL as articlePattern. Default derived from it. null clears."),
+      uncategorizedSegment: z.string().nullable().optional().describe("{category} value for uncategorized articles. Default uncategorized. null clears."),
+      trailingSlash: z.boolean().optional().describe(`true ends article and category URLs with "/" (default false). Rewrites the stored patterns.`),
       redirectLegacyBlogPath: z
         .boolean()
         .optional()
-        .describe("Only meaningful when this publication is on \"subdomain\" routing: when true, requests to the old <apex-domain>/blog/* path redirect to the new blog.<apex-domain>/* location instead of 404ing. Ignored for path/root routing."),
-      ctaSettings: ctaSettingsShape
+        .describe("Subdomain routing only: redirect old <apex>/blog/* to blog.<apex>/* instead of 404."),
+      ctaSettings: ctaSettingsShape.describe("Merge: omitted sub-fields keep their value.")
         .nullable()
         .optional()
-        .describe("Publication-level defaults for auto-generated CTAs (how many per article, whether auto-generation runs at all, and the visual style of in-article section CTAs). Pass null to reset to the server defaults (defaultCtaCount: 1, autoGenerate: true, sectionCtaStyle: \"light\")."),
+        .describe("Auto-CTA defaults. null resets to server defaults (defaultCtaCount 1, autoGenerate true, sectionCtaStyle light)."),
       ctaDestinations: z
         .array(ctaDestinationShape)
         .max(24)
         .nullable()
         .optional()
-        .describe("Full-replace ordered list (max 24) of hand-curated CTA link destinations the generator rotates through — for publications whose real conversion pages aren't PostKing side pages (e.g. externally-hosted/synced blogs). Pass null or [] to clear the pool, which puts the publication back on automatic side-page matching."),
-      defaultAuthorId: z.string().nullable().optional().describe("Default author for new articles in this publication (from list_blog_authors; active author of the brand). null clears it back to the brand default. Same as set_default_blog_author with publicationId."),
+        .describe("Full-replace ordered list of curated CTA links the generator rotates through (for conversion pages that aren't PostKing side pages). null or [] clears, back to automatic side-page matching."),
+      defaultAuthorId: z.string().nullable().optional().describe("Active author from list_blog_authors. null = brand default."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ publicationId, title, description, domainId, routingType, pathPrefix, layout, hostingMode, siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash, redirectLegacyBlogPath, ctaSettings, ctaDestinations, defaultAuthorId, brandId }) => {
@@ -325,15 +321,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Set publication hosting mode (postking vs. self-hosted) ──────────────
   server.tool(
     "set_publication_hosting_mode",
-    [
-      "Set whether a blog publication is served by PostKing ('postking', the default) or by the customer's OWN app ('self_hosted').",
-      "Self-hosted means the customer renders the blog themselves against the public blog API (GET /api/blog-posts?blogId=<publicationId>). A minimal, MIT-licensed example is https://github.com/bitsandtea/postking-selfhost (env POSTKING_API_URL, POSTKING_BLOG_ID, SITE_URL) — optional, not required; any custom build against that endpoint works the same.",
-      "For a production host, add a Domain with hostingMode: 'self_hosted' (add_domain), verify it (verify_domain — TXT ownership only), then connect_domain_to_publication.",
-      "Mode-match rule: the publication's connected domain must have the same hostingMode as the publication. A mismatch returns 409 hosting_mode_mismatch — disconnect the domain or add one with the matching hostingMode.",
-    ].join(" "),
+    "Set who serves a blog publication. self_hosted: the customer renders it against the public API GET /api/blog-posts?blogId=<publicationId> (optional example: https://github.com/bitsandtea/postking-selfhost, env POSTKING_API_URL, POSTKING_BLOG_ID, SITE_URL). For a production host: add_domain with hostingMode 'self_hosted', verify_domain (TXT ownership only), then connect_domain_to_publication. The connected domain's hostingMode must match the publication's, else 409 hosting_mode_mismatch: disconnect it or add a matching domain.",
     {
-      publicationId: z.string().describe("Blog publication ID (from list_publications or list_blogs)"),
-      hostingMode: z.enum(["postking", "self_hosted", "external"]).describe("'postking' (default, PostKing serves it), 'self_hosted' (you render it against the public API) or 'external' (your own site serves it; PostKing only emits URLs, no domain may be connected)."),
+      publicationId: z.string().describe("From list_publications or list_blogs."),
+      hostingMode: z.enum(["postking", "self_hosted", "external"]).describe("postking (default, PostKing serves), self_hosted (you render via public API), external (your site serves; PostKing only emits URLs, no domain may be connected)."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ publicationId, hostingMode, brandId }) => {
@@ -349,9 +340,9 @@ export function registerBlogTools(server: McpServer) {
   // ── Delete publication ────────────────────────────────────────────────────
   server.tool(
     "delete_publication",
-    "Permanently delete a blog publication. Only allowed when it has zero articles and no connected domain/external sync/publishing connections — otherwise the API refuses with an explanation of what's still attached (remove/disconnect those first, e.g. delete_blog_article for every article under it).",
+    "Permanently delete a blog publication. Refused unless it has no articles, connected domain, external sync or publishing connections; the error says what to remove first (e.g. delete_blog_article per article).",
     {
-      publicationId: z.string().describe("Blog publication ID (from list_publications or list_blogs)"),
+      publicationId: z.string().describe("From list_publications or list_blogs"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ publicationId, brandId }) => {
@@ -366,36 +357,28 @@ export function registerBlogTools(server: McpServer) {
   // ── Generate blog post (AI) ───────────────────────────────────────────────
   server.tool(
     "generate_blog_post",
-    [
-      "Generate a full AI blog article. Requires a publicationId (from list_blogs or create_publication).",
-      "The publication you choose determines the article's LANGUAGE and its public URL (path/domain) — on a brand with more than one publication (check list_publications / get_brand_languages), don't pick one blindly. If the article ends up filed under the wrong publication, update_blog_article can move it after the fact via its publicationId param.",
-      "Pass a voiceProfileId to write in a specific person's style (IDs from list_voices). Pass authorId to set the byline; otherwise the publication default author, then the brand default author (see set_default_blog_author), then the oldest active author is used.",
-      "Returns an articleId + operationId; generation is async — poll get_blog_status until completed, then get_blog_article. Use update_blog_article to edit, or publish_blog_article to push to external platforms.",
-      "To make it live on your PostKing blog, call update_blog_article with status: 'published'.",
-      "Cannibalization guard: this write is checked server-side before drafting. Optionally preflight with seo_check_cannibalization first. On a 409 response here (or a preflight decision of 'refresh'), call refresh_blog_article with the guard's `targetArticleId` as `blogId` INSTEAD of retrying this tool. On decision 'blocked', an in-flight brief already covers this keyword (`conflictingBriefId`) — wait for it, don't force. Only pass forceCannibalization: true when the USER has explicitly said they want a duplicate/second article anyway — never decide this yourself. A success response may carry an optional `cannibalizationGuard` field when a guard outcome was already stamped on the brief.",
-    ].join(" "),
+    "Generate a full AI blog article in a publication (publicationId from list_blogs or create_publication). The publication sets the article's language and public URL; with several, don't pick blindly (list_publications, get_brand_languages); update_blog_article can move it later. Async: returns articleId + operationId; poll get_blog_status, then get_blog_article. Edit with update_blog_article (status:'published' makes it live on PostKing blog); publish_blog_article pushes to external platforms. Server runs a cannibalization guard before drafting (optional preflight: seo_check_cannibalization). On 409 or decision 'refresh', call refresh_blog_article with targetArticleId as blogId instead of retrying. On 'blocked', an in-flight brief (conflictingBriefId) covers the keyword: wait.",
     {
       publicationId: z.string().describe("Blog publication ID"),
-      topic: z.string().describe("Topic or working title for the post"),
-      voiceProfileId: z.string().optional().describe("Voice profile ID for writing style (from list_voices)"),
+      topic: z.string().describe("Topic or working title"),
+      voiceProfileId: z.string().optional().describe("Writing voice, from list_voices."),
       targetLength: z.enum(["short", "medium", "long"]).optional().default("medium"),
-      primaryKeywords: z.array(z.string()).optional().describe("SEO keywords to target"),
-      secondaryKeywords: z.array(z.string()).optional().describe("Secondary SEO keywords to target"),
-      readabilityTarget: z.string().optional().describe("Readability level for the writing, e.g. 'grade-8'"),
-      generateAiImage: z.boolean().optional().default(false).describe("Generate an AI header image"),
-      imageVariationCount: z.number().int().min(1).max(5).optional().describe("Number of AI image variations to generate (1-5). Only used when generateAiImage is true."),
-      attachVisualAsset: z.boolean().optional().describe("Use a brand visual asset (with branding) for the header image"),
-      selectedAssetId: z.string().optional().describe("ID of the brand asset to use for the header image"),
-      skipBrandContext: z.boolean().optional().describe("Omit brand context from the generation prompt when true"),
-      enrichWithPartnerData: z.boolean().optional().describe("Set true to look up facts for the topic in the brand's partner data source (for example a sports-data feed) and build the article around them. Has no effect when the brand has no partner data source."),
-      language: languageParam("Applies to this article only; the brand's standing language is set with set_brand_content_language."),
-      authorId: z.string().optional().describe("Author for this article (from list_blog_authors; must be an active author of the brand). Omit to use the publication's default author, then the brand default (set_default_blog_author), then the oldest active author."),
+      primaryKeywords: z.array(z.string()).optional().describe("SEO keywords"),
+      secondaryKeywords: z.array(z.string()).optional().describe("Secondary SEO keywords"),
+      readabilityTarget: z.string().optional().describe("e.g. 'grade-8'"),
+      generateAiImage: z.boolean().optional().default(false).describe("Generate AI header image"),
+      imageVariationCount: z.number().int().min(1).max(5).optional().describe("1-5, only with generateAiImage."),
+      attachVisualAsset: z.boolean().optional().describe("Use a branded brand asset as header image"),
+      selectedAssetId: z.string().optional().describe("Brand asset ID for header"),
+      skipBrandContext: z.boolean().optional().describe("Leave brand context out"),
+      enrichWithPartnerData: z.boolean().optional().describe("Build on facts from the brand's partner data source; no effect without one."),
+      language: languageParam("Output language. Omit for the brand's language."),
+      authorId: z.string().optional().describe("Active author of the brand, from list_blog_authors. Default: publication default, then brand default (set_default_blog_author), then oldest active."),
       forceCannibalization: z
         .boolean()
         .optional()
         .describe(
-          "Bypass the cannibalization guard and write a new article even if it duplicates an existing one. " +
-            "Only set this when the USER has explicitly said they want a duplicate/second article anyway — never decide this on your own initiative."
+          "Write even if it duplicates existing content. Only when the user explicitly asks for a duplicate; never decide yourself."
         ),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
@@ -449,22 +432,13 @@ export function registerBlogTools(server: McpServer) {
   // ── Refresh (rewrite) an existing blog article ────────────────────────────
   server.tool(
     "refresh_blog_article",
-    (() => {
-      const eta = etaFor("seo_article_generate");
-      return [
-        "Re-runs the article-writer pipeline against an EXISTING BlogArticle and overwrites its body in place, instead of creating a duplicate.",
-        "Use this when seo_write_article or generate_blog_post returned a cannibalization-guard 409 (or a seo_check_cannibalization preflight returned decision='refresh') naming a `targetArticleId` — pass that id as `blogId` here.",
-        "Async — returns `{ operationId, status }`. Poll get_job (or get_blog_status) with the returned id until state is 'completed' (or 'failed'/'partially_failed'/'cancelled' on error), then get_blog_article to read the refreshed content.",
-        "Optionally pass voiceProfileId (from list_voices) to rewrite the refreshed article in a saved voice.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Rewrite an existing blog article in place instead of creating a duplicate. Use when seo_write_article or generate_blog_post returned a cannibalization 409, or seo_check_cannibalization returned decision='refresh', with a targetArticleId; pass it as blogId. Overwrites the body. Returns operationId: poll get_job or get_blog_status until completed (or failed/partially_failed/cancelled), then get_blog_article. About 3-8 min.",
     {
-      blogId: z.string().describe("Existing BlogArticle ID to refresh (e.g. the cannibalization guard's targetArticleId)"),
-      briefId: z.string().optional().describe("SeoBrief ID to drive the refresh from, if one applies"),
-      topic: z.string().optional().describe("Updated topic/working title to refresh toward"),
-      instructions: z.string().optional().describe("Free-text instructions for what should change in the refresh"),
-      voiceProfileId: z.string().optional().describe("Voice profile ID (from list_voices) to rewrite the article in"),
+      blogId: z.string().describe("Article to refresh (e.g. targetArticleId)"),
+      briefId: z.string().optional().describe("SEO brief to drive the refresh, if any"),
+      topic: z.string().optional().describe("New topic/working title"),
+      instructions: z.string().optional().describe("What should change"),
+      voiceProfileId: z.string().optional().describe("From list_voices; rewrites in that voice"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ blogId, briefId, topic, instructions, voiceProfileId, brandId }) => {
@@ -495,20 +469,15 @@ export function registerBlogTools(server: McpServer) {
   // ── Enrich an existing blog article (audit stats, re-research, targeted edits) ──
   server.tool(
     "enrich_blog_article",
-    [
-      "Audits an EXISTING blog article's statistics, re-researches its keyword with the current research steps, and proposes targeted edits with a before/after scorecard. It does not rewrite the article.",
-      "What it checks per stat: is the number on the cited page, does the source label match the URL, is there a year, is it a real finding (not a study size or a date), and does the cited page itself credit another source. Edits only replace/remove failed stats, fix labels and years, cite primaries, reword unreplicated claims honestly, and may add one short analysis callout from measured SERP data. Every number in an edit must already be in the original paragraph or in the verified research; others are rejected.",
-      "It also reads the page's synced search performance and the brand audience, classifies the queries bringing people to the page as ICP buyer / ICP research / off-ICP, and returns a verdict: enrich (mostly ICP intent), reframe (adjacent topic, wrong angle: bigger edits aimed at the ICP) or retire (mostly off-ICP, no realistic angle: a recommendation to unpublish with a 301 or 410, never applied). Search numbers are used only for analysis and never written into the article. Optional `angle` (short target direction) steers the research and the rewrite; optional `instructions` steer the edit (tone, product pages, must-cover points); `verdict` overrides the computed one. The run also researches each H2 section, upgrades secondary stats to their primary page, and mines the searched sources, so the rewrite adds new verified stats and sources (see `enrichment` in the result). DRY RUN by default (apply=false): changes nothing and returns the proposal. Set apply=true only after the user has reviewed a dry run; it then overwrites the article body in place (no version history).",
-      "Async — returns `{ operationId, status }`. Poll get_job(operationId) until state is 'completed'; the job `result` holds `icp` (verdict, rationale, impression shares by class), `performance` (baseline + diagnoses), `suggestions` (title / meta description, never applied), `edits` (blockId, before, after, reason), `rejectedEdits`, `scorecard.before/after`, `enrichedMarkdown`, `research`, `skipped`, `costUsd`, and (when apply=true) `applied`/`appliedEdits`/`unappliedEdits`. Typically a few minutes.",
-    ].join(" "),
+    "Audit an existing blog article's stats, re-research its keyword and propose targeted edits with a before/after scorecard. Not a full rewrite. Also adds newly verified stats and sources. Uses search performance and audience to return a verdict: enrich, reframe (wrong angle, bigger edits) or retire (recommend unpublishing; never applied).\nDry run by default: changes nothing. Set apply=true only after the user reviewed a dry run; it overwrites the body in place, no version history.\nAsync: returns operationId; poll get_job until completed (a few minutes). result holds icp.verdict, edits, rejectedEdits, suggestions (title/meta, never applied), scorecard, enrichedMarkdown, and applied/unappliedEdits when apply=true.",
     {
-      blogId: z.string().describe("Existing BlogArticle ID to enrich"),
-      apply: z.boolean().optional().default(false).describe("false (default) = dry run, returns the proposal only. true = also write the accepted edits into the article body."),
-      keyword: z.string().optional().describe("Keyword to re-research. Defaults to the article's primary keyword, else its title."),
-      instructions: z.string().optional().describe("Free-text editorial direction for the rewrite (angle, tone, which product pages to point to). Highest priority; also an allowed source of product numbers and links."),
-      verdict: z.enum(["enrich", "reframe"]).optional().describe("Override the computed ICP verdict. Omit to let the article's search-query mix decide (enrich / reframe / retire)."),
-      angle: z.string().optional().describe("Short target direction (e.g. 'free SEO tools for SaaS founders instead of cracked software'). Steers the research (per-section queries) and the rewrite; with no verdict given it defaults to reframe."),
-      voiceId: z.string().optional().describe("Saved voice profile id (list_voices). After the edits are final, the edited paragraphs are rewritten in this voice; numbers, links and unsupported claims the voice changes are reverted per block, and invented first-person anecdotes are stripped."),
+      blogId: z.string().describe("Blog article id"),
+      apply: z.boolean().optional().default(false).describe("true writes the accepted edits into the article; false = proposal only."),
+      keyword: z.string().optional().describe("Defaults to the article's primary keyword, else its title."),
+      instructions: z.string().optional().describe("Editorial direction (tone, product pages, must-cover points). Highest priority; also an allowed source of product numbers and links."),
+      verdict: z.enum(["enrich", "reframe"]).optional().describe("Override the computed verdict. Omit to let search queries decide."),
+      angle: z.string().optional().describe("Short target direction for research and rewrite, e.g. 'free SEO tools for SaaS founders'. With no verdict, defaults to reframe."),
+      voiceId: z.string().optional().describe("Voice profile id (list_voices). Edited paragraphs are rewritten in this voice."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ blogId, apply, keyword, instructions, verdict, voiceId, angle, brandId }) => {
@@ -537,16 +506,16 @@ export function registerBlogTools(server: McpServer) {
   // ── Get blog article ──────────────────────────────────────────────────────
   server.tool(
     "get_blog_article",
-    "Fetch a blog article by ID. detail='short' returns id/title/slug/status/languageCode/publicationId; detail='medium' adds excerpt+wordCount+CTA state+previewUrl+editUrl; detail='full' (default) returns the COMPLETE content plus CTA state, previewUrl (GUI preview link) and editUrl (dashboard editor link). CTA state is `ctas[]` (the ordered list the dashboard editor and the public renderer read) plus `sidePageInfo` (the legacy single-CTA mirror) — use it to verify what an update_blog_article `cta` write persisted. `slug` and `publicationId` are surfaced at every detail level so you can confirm a prior update_blog_article move/rename actually landed. languageCode is inherited from the article's parent publication (BlogArticle has no language column of its own) and may be null on a publication created before multi-language support was added. Pass maxContentChars only if you need to bound the body size; omit it to get the whole article.",
+    "Fetch a blog article. detail: short = id/title/slug/status/languageCode/publicationId; medium adds excerpt, wordCount, CTA state, previewUrl, editUrl (dashboard editor); full (default) adds complete content. CTA state is ctas[] (ordered list the editor and public page read) plus sidePageInfo (single-CTA mirror); use it to verify an update_blog_article cta write. slug and publicationId confirm a rename or move. languageCode comes from the publication and may be null.",
     {
-      articleId: z.string().describe("Blog article ID"),
+      articleId: z.string(),
       detail: detailParam("full"),
       maxContentChars: z
         .number()
         .int()
         .min(100)
         .optional()
-        .describe("Optional cap on the returned content body length (full detail only). Omit to return the ENTIRE article body. Use only to bound payload size for small clients."),
+        .describe("Cap on body length (full only). Omit for the whole article."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, detail, maxContentChars, brandId }) => {
@@ -643,61 +612,48 @@ export function registerBlogTools(server: McpServer) {
   // ── Update blog article ───────────────────────────────────────────────────
   server.tool(
     "update_blog_article",
-    [
-      "Edit a blog article — title, content, excerpt, SEO fields, status, author, category, featured/header image, CTA, URL slug, or which publication it lives under. Set status='published' to make it live on your PostKing blog. `conversionLinks` overrides the in-article side-page cards (ids/slugs, max 3; [] none; null back to automatic).",
-      "CTA (call-to-action) is structured data, NOT part of the article body — never write CTA markup into `content`.",
-      "Use `cta: { url, label, headline, body }` to set it (url is required when enabling), or `cta: { enabled: false }` to remove it.",
-      "`cta`, `sidePageInfo`, and `ctas` are mutually exclusive — send only one. Pass `sidePageInfo` only if you need to link to an existing side page by id/slug (from list_side_pages) instead of a raw url; either way, malformed CTA shapes are now rejected by the server rather than silently persisted, so pass exactly the documented fields.",
-      "`cta` is a PARTIAL patch: fields you omit keep their current values. The response echoes back the article's resulting `ctas[]` (the list the dashboard editor renders) plus the legacy `sidePageInfo` mirror — read those to confirm what was saved instead of relying on the 200 alone.",
-      "IMPORTANT: an article may hold SEVERAL CTAs (one per `after_h2` section plus an optional `end` CTA). `cta`/`sidePageInfo` here only ever edit the end-anchored CTA (or the last one) — to read, add, edit, or remove any OTHER CTA by its own id, use blog_cta_list / blog_cta_add / blog_cta_update / blog_cta_delete instead. `ctas` (below) is the full-replace escape hatch for touching the whole list at once.",
-      "Use `publicationId` to MOVE this article to a different blog publication of the same brand — get candidate ids from list_publications. A publication determines the article's language and its public URL (path/domain), so moving one changes both; an id that isn't one of this brand's publications is rejected with a 404 (call list_publications and retry), and moving into a publication that already has a published article on the same slug is rejected with a 409.",
-      "Use `slug` to change the article's URL path segment; the server re-normalizes whatever you pass and rejects a collision with another published article in the target publication with a 409.",
-      "Pass `updateReferences: true` alongside a `slug` and/or `publicationId` change on an ALREADY-PUBLISHED article so the server enqueues a background job to rewrite internal links elsewhere in the brand's content that pointed at the old URL — otherwise those links go stale. Only has an effect when the article is published and its public URL actually changes.",
-      "The response echoes back the article's resulting `slug` and `publicationId` — read those to confirm a move or rename actually landed rather than trusting a bare 200.",
-      "A slug change on a published article already 301s the old URL to the new one. Unpublishing (status='draft') a live article auto-creates a 301 from its URL to a suggested closest article unless you pass `redirectTo`: \"none\" (plain 404), \"gone\" (410) or a URL/path. The response includes the resulting `redirect`.",
-      "`robots` sets index/follow for this article; `linkRel` sets nofollow/sponsored/ugc on body links by exact href or by domain (replaces the whole list).",
-    ].join(" "),
+    "Edit a blog article. status='published' makes it live. Only fields you pass change. CTAs are structured data: never write CTA markup into content. Send only one of cta, sidePageInfo, ctas. cta (partial patch) and sidePageInfo edit only the end CTA (or the last one); for any other CTA use blog_cta_list/add/update/delete; ctas replaces the whole list. Malformed CTA shapes are rejected. Check the returned ctas[], slug, publicationId and redirect to confirm the save.",
     {
       articleId: z.string().describe("Blog article ID"),
       title: z.string().optional(),
-      content: z.string().optional().describe("Full post body (HTML or markdown). Do not put CTA content here — use the `cta` field."),
-      description: z.string().optional().describe("Article summary/description — distinct from `excerpt` and `metaDescription` (used as a fallback for both elsewhere, and as the summary field on external syncs like Webflow)."),
+      content: z.string().optional().describe("Full post body (HTML or markdown). No CTA content; use cta."),
+      description: z.string().optional().describe("Article summary, distinct from excerpt and metaDescription (fallback for both)."),
       excerpt: z.string().optional(),
-      status: z.enum(["draft", "published"]).optional().describe("'published' makes it live on your blog"),
+      status: z.enum(["draft", "published"]).optional().describe("'published' makes it live. Unpublishing a live article: see redirectTo."),
       metaTitle: z.string().optional(),
       metaDescription: z.string().optional(),
-      humanize: z.boolean().optional().describe("Run the anti-slop humanization pass (dash normalization, banned-phrase replacement, and the de-slop critic) over the supplied content before saving."),
-      authorId: z.string().optional().describe("Author ID (from list_blog_authors)"),
-      categoryId: z.string().optional().describe("Category ID (from list_blog_categories)"),
-      featured: z.boolean().optional().describe("Toggle the article's \"featured\" flag."),
+      humanize: z.boolean().optional().describe("Run the de-slop humanization pass on the supplied content before saving."),
+      authorId: z.string().optional().describe("From list_blog_authors."),
+      categoryId: z.string().optional().describe("From list_blog_categories."),
+      featured: z.boolean().optional(),
       authorityLinkPlacement: z
         .enum(["inline", "footer"])
         .nullable()
         .optional()
-        .describe("Per-article override of where this article's authority links render: \"inline\" (woven into the prose) or \"footer\" (end-of-article list). null clears the override back to inheriting the brand-level default (itself defaulting to \"footer\")."),
+        .describe("Where authority links render: inline (in prose) or footer. null = brand default."),
       conversionLinks: z
         .array(z.string().min(1))
         .max(3)
         .nullable()
         .optional()
-        .describe("Override the in-article side-page cards: list of side page ids/slugs (max 3), [] for none, null to go back to automatic. Order is kept. Each must be a published side page of this brand (unknown returns 404). Omit to leave unchanged. get_blog_article shows the current cards and whether they are auto or manual."),
-      featuredImageUrl: z.string().optional().describe("The header/featured image — pass an image URL, a brand-asset URL (the `fileUrl` from list_assets — an absolute CDN URL, e.g. https://cdn.postking.app/assets/<brandId>/...), or a data: URI; bare legacy /assets/... paths are still accepted as input; external URLs are auto-downloaded when the article is published; pass an empty string to remove the current image."),
-      featuredImageAlt: z.string().optional().describe("Alt text for the featured/header image"),
-      featuredImageDescription: z.string().optional().describe("Description/caption for the featured/header image"),
+        .describe("In-article side-page cards: published side page ids/slugs, order kept (unknown = 404). [] = none, null = automatic, omit = unchanged. get_blog_article shows current cards."),
+      featuredImageUrl: z.string().optional().describe(`Image URL, asset fileUrl from list_assets, or data: URI. External URLs are downloaded at publish. "" removes the image.`),
+      featuredImageAlt: z.string().optional(),
+      featuredImageDescription: z.string().optional().describe("Caption for the featured image."),
       cta: z
         .object({
-          enabled: z.boolean().optional().describe("Set to false to remove the CTA."),
-          url: z.string().optional().describe("CTA link target. Required unless enabled is false."),
-          label: z.string().optional().describe("CTA button text."),
-          headline: z.string().optional().describe("CTA block headline."),
-          body: z.string().optional().describe("CTA block body copy."),
+          enabled: z.boolean().optional().describe("false removes the CTA."),
+          url: z.string().optional().describe("Link target. Required unless enabled is false."),
+          label: z.string().optional().describe("Button text."),
+          headline: z.string().optional(),
+          body: z.string().optional(),
         })
         .strict()
         .optional()
-        .describe("Set or clear the article's CTA block. Mutually exclusive with sidePageInfo."),
+        .describe("Partial patch of the end CTA; omitted fields keep their values."),
       sidePageInfo: z
         .object({
-          id: z.string().nullable().optional().describe("Link the CTA to an existing side page by id (from list_side_pages)."),
+          id: z.string().nullable().optional().describe("From list_side_pages."),
           name: z.string().optional(),
           slug: z.string().optional(),
           header: z.string().optional(),
@@ -709,34 +665,34 @@ export function registerBlogTools(server: McpServer) {
         .strict()
         .nullable()
         .optional()
-        .describe("Full CTA object (advanced). Must include at least one of id/slug/ctaHref. Pass null to clear the CTA. Mutually exclusive with cta."),
+        .describe("Full CTA object (advanced), e.g. to link an existing side page by id/slug. Needs at least one of id/slug/ctaHref. null clears."),
       ctas: z
         .array(blogCtaEntryShape)
         .optional()
         .describe(
-          "Full-replace ordered list of ALL of this article's CTAs (advanced escape hatch). Mutually exclusive with `cta`/`sidePageInfo`. Rejected server-side unless anchors are valid (at most one `end`, unique `after_h2` indices). Pass `[]` to clear every CTA. For a targeted edit/add/remove of a SINGLE CTA by id without having to hand-assemble this whole array, prefer blog_cta_update / blog_cta_add / blog_cta_delete."
+          "Full replace of ALL CTAs. At most one end anchor; after_h2 indices unique. [] clears all. For one CTA prefer blog_cta_update/add/delete."
         ),
       slug: z
         .string()
         .optional()
         .describe(
-          "New URL slug for the article. The server re-normalizes it (never trusted verbatim) and rejects with 409 if another published article in the target publication already uses it. Pair with updateReferences: true if the article is already published."
+          "New URL slug (server normalizes). 409 if a published article in the target publication uses it."
         ),
       publicationId: z
         .string()
         .optional()
         .describe(
-          "Move the article to a different blog publication of the same brand (ids from list_publications). A publication determines the article's language and public URL, so moving changes both. A publicationId that isn't one of this brand's publications returns 404 — call list_publications and retry. Moving into a publication that already has a published article on the same slug returns 409."
+          "Move to another publication of this brand (from list_publications); changes language and public URL. Unknown id = 404; same published slug there = 409."
         ),
       updateReferences: z
         .boolean()
         .optional()
         .describe(
-          "When true AND the article is published AND its public URL actually changes (via slug and/or publicationId), enqueues a background job that rewrites internal links elsewhere in the brand's content that pointed at the old URL. Set this whenever you change the slug or publication of an already-published article."
+          "Set true when changing slug or publication of a published article: a background job rewrites internal links to the old URL."
         ),
-      redirectTo: redirectToParam("status goes published -> draft or the slug changes (slug changes already 301 old -> new; this overrides)"),
-      robots: robotsParam.optional(),
-      linkRel: linkRelParam.optional(),
+      redirectTo: redirectToParam(`Old URL handling on unpublish or slug change. Omit = auto 301 (slug change: old to new; unpublish of a live page: to closest page). "none" = 404, "gone" = 410, or URL//path to 301 to.`),
+      robots: robotsParam.optional().describe("noindex also drops the page from sitemap and llms.txt."),
+      linkRel: linkRelParam.optional().describe("rel rules for body links; each rule needs exactly one of href or domain. Replaces the whole list ([] clears)."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, title, content, description, excerpt, status, metaTitle, metaDescription, humanize, authorId, categoryId, featured, authorityLinkPlacement, conversionLinks, featuredImageUrl, featuredImageAlt, featuredImageDescription, cta, sidePageInfo, ctas, slug, publicationId, updateReferences, redirectTo, robots, linkRel, brandId }) => {
@@ -780,10 +736,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Schedule blog article ─────────────────────────────────────────────────
   server.tool(
     "schedule_blog_article",
-    "Schedule an existing blog article to auto-publish at a future date/time. scheduledAt must be a future ISO 8601 datetime. When the time arrives, the article publishes to the PostKing blog and auto-pushes to any connected external platforms flagged autoPublish. To publish immediately instead, use update_blog_article with status='published'.",
+    "Schedule an existing blog article to auto-publish later. At that time it publishes to the PostKing blog and auto-pushes to connected external platforms flagged autoPublish. To publish now, use update_blog_article with status='published'.",
     {
-      articleId: z.string().describe("Blog article ID"),
-      scheduledAt: z.string().datetime().describe("ISO 8601 datetime in the future, e.g. 2026-07-10T14:30:00Z, when the article should auto-publish"),
+      articleId: z.string(),
+      scheduledAt: z.string().datetime().describe("Future time, e.g. 2026-07-10T14:30:00Z"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, scheduledAt, brandId }) => {
@@ -801,10 +757,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Delete blog article ───────────────────────────────────────────────────
   server.tool(
     "delete_blog_article",
-    "Permanently delete a blog article. If it was live, its URL auto-301s to a suggested closest article unless you pass redirectTo (\"none\" keeps a 404, \"gone\" returns 410, or a URL/path). The output reports the resulting redirect.",
+    "Permanently delete a blog article. A live article's URL auto-301s to a suggested closest article unless redirectTo says otherwise. The output reports the redirect.",
     {
-      articleId: z.string().describe("Blog article ID"),
-      redirectTo: redirectToParam("the article is deleted"),
+      articleId: z.string(),
+      redirectTo: redirectToParam(`Old URL handling. Omit: 301 to the closest page (only if it was live). "none": plain 404. "gone": 410. Or a URL or /path to 301 to.`),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, redirectTo, brandId }) => {
@@ -819,7 +775,7 @@ export function registerBlogTools(server: McpServer) {
   // ── List authors ──────────────────────────────────────────────────────────
   server.tool(
     "list_blog_authors",
-    "List all blog authors for the active brand. Returns id+name+isBrandDefault by default (short); use detail='medium' for email/social links and the publications that default to the author (defaultForPublicationIds). Author IDs can be passed to generate_blog_post, seo_write_article or update_blog_article; change defaults with set_default_blog_author.",
+    "List the brand's blog authors. detail=medium adds email, social links and defaultForPublicationIds. Author ids feed generate_blog_post, seo_write_article and update_blog_article. Change defaults with set_default_blog_author.",
     {
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -884,16 +840,16 @@ export function registerBlogTools(server: McpServer) {
   // ── Create category ───────────────────────────────────────────────────────
   server.tool(
     "create_blog_category",
-    "Create a new category in a blog publication. seoTitle/metaDescription/intro/noindex can also be set later via update_blog_category.",
+    "Create a category in a blog publication. seoTitle, metaDescription, intro and noindex can also be set later via update_blog_category.",
     {
-      publicationId: z.string().describe("Blog publication ID"),
-      name: z.string().describe("Category name"),
+      publicationId: z.string().describe("From list_publications"),
+      name: z.string(),
       slug: z.string().describe("URL slug, e.g. 'marketing-tips'"),
       description: z.string().optional(),
-      seoTitle: z.string().optional().describe("Overrides the hub page's generated <title> when set and non-empty."),
-      metaDescription: z.string().optional().describe("Overrides the hub page's generated meta description when set and non-empty."),
-      intro: z.string().optional().describe("Long-form hub body copy rendered under the H1, taking precedence over `description`."),
-      noindex: z.boolean().optional().describe("Set true to serve the hub page with robots noindex."),
+      seoTitle: z.string().optional().describe("Overrides the hub page's <title> if non-empty."),
+      metaDescription: z.string().optional().describe("Overrides the hub page's meta description if non-empty."),
+      intro: z.string().optional().describe("Long hub body copy under the H1; takes precedence over `description`."),
+      noindex: z.boolean().optional().describe("true serves the hub page with robots noindex."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ publicationId, name, slug, description, seoTitle, metaDescription, intro, noindex, brandId }) => {
@@ -908,16 +864,16 @@ export function registerBlogTools(server: McpServer) {
   // ── Update category ───────────────────────────────────────────────────────
   server.tool(
     "update_blog_category",
-    "Edit a category's name, slug, or hub-page SEO/body copy (seoTitle, metaDescription, intro, noindex). WARNING: changing `slug` changes the category hub's public URL (<blogPath>/category/<slug>) — there is NO automatic redirect, so the old URL 404s the moment this call lands (add one with redirect_create). Changing `name` alone never touches `slug`.",
+    "Edit a category's name, slug or hub-page SEO/body copy. Changing slug moves the public hub URL (<blogPath>/category/<slug>); the old URL 301s to the new one. Changing name never touches slug.",
     {
-      categoryId: z.string().describe("Category ID (from list_blog_categories)"),
+      categoryId: z.string().describe("From list_blog_categories."),
       publicationId: z.string().describe("Blog publication ID"),
-      name: z.string().optional().describe("New category name."),
-      slug: z.string().optional().describe("New URL slug. Re-normalized server-side; rejected with an error if another category in the same publication already uses it. Changing this moves the public hub URL; the old URL 301s to the new one automatically."),
-      seoTitle: z.string().optional().describe("Overrides the hub page's generated <title> when set and non-empty."),
-      metaDescription: z.string().optional().describe("Overrides the hub page's generated meta description when set and non-empty."),
-      intro: z.string().optional().describe("Long-form hub body copy rendered under the H1, taking precedence over the category's `description`."),
-      noindex: z.boolean().optional().describe("Set true to serve the hub page with robots noindex."),
+      name: z.string().optional(),
+      slug: z.string().optional().describe("Re-normalized by server. Errors if another category in the publication uses it. Moves the public hub URL."),
+      seoTitle: z.string().optional().describe("Hub page <title>. Overrides the generated one when non-empty."),
+      metaDescription: z.string().optional().describe("Overrides the generated meta description when non-empty."),
+      intro: z.string().optional().describe("Long-form hub body under the H1. Takes precedence over the category's description."),
+      noindex: z.boolean().optional().describe("true = robots noindex on hub page."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ categoryId, publicationId, name, slug, seoTitle, metaDescription, intro, noindex, brandId }) => {
@@ -944,10 +900,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Delete category ───────────────────────────────────────────────────────
   server.tool(
     "delete_blog_category",
-    "Permanently delete a blog category. Its articles are kept but become uncategorized, and the category hub URL (<blogPath>/category/<slug>) 404s with no automatic redirect (add one with redirect_create). To keep the articles grouped, move them first via update_blog_article's categoryId.",
+    "Permanently delete a blog category. Its articles are kept but uncategorized. The hub URL <blogPath>/category/<slug> 404s with no auto redirect (add with redirect_create). To keep articles grouped, first move them with update_blog_article categoryId.",
     {
-      categoryId: z.string().describe("Category ID (from list_blog_categories)"),
-      publicationId: z.string().describe("Blog publication ID"),
+      categoryId: z.string().describe("From list_blog_categories"),
+      publicationId: z.string(),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ categoryId, publicationId, brandId }) => {
@@ -988,10 +944,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Publish to external platforms ─────────────────────────────────────────
   server.tool(
     "publish_blog_article",
-    "Push a blog article to connected external platforms (WordPress, Medium, Substack, etc.). Get connection IDs from list_publishing_connections.",
+    "Publish a blog article to connected external platforms (WordPress, Medium, Substack, etc.).",
     {
-      articleId: z.string().describe("Blog article ID"),
-      connectionIds: z.array(z.string()).describe("Connection IDs to publish to"),
+      articleId: z.string(),
+      connectionIds: z.array(z.string()).describe("From list_publishing_connections"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, connectionIds, brandId }) => {
@@ -1006,10 +962,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Import articles from external blog ────────────────────────────────────
   server.tool(
     "import_blog_articles",
-    "Import articles from an external blog, RSS feed, or Blogger URL into a PostKing publication as drafts. Returns id+title+slug by default (short); use detail='medium' for wordCount. Inspect individual articles with get_blog_article.",
+    "Import articles from an external blog, RSS feed or Blogger URL into a publication as drafts. Returns id, title, slug; detail='medium' adds wordCount. Read an article with get_blog_article.",
     {
-      publicationId: z.string().describe("Blog publication ID to import into"),
-      sourceUrl: z.string().url().describe("URL of the blog or RSS feed"),
+      publicationId: z.string().describe("Blog publication to import into."),
+      sourceUrl: z.string().url().describe("Blog or RSS feed URL."),
       limit: z.number().min(1).max(200).optional().default(20),
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -1032,9 +988,9 @@ export function registerBlogTools(server: McpServer) {
   // ── Get blog generation status ────────────────────────────────────────────
   server.tool(
     "get_blog_status",
-    "Poll the async generation status of a blog article. Use the articleId returned by generate_blog_post. Status: pending | running | completed | failed.",
+    "Poll a blog article's generation status: pending | running | completed | failed.",
     {
-      articleId: z.string().describe("Blog article ID returned by generate_blog_post"),
+      articleId: z.string().describe("From generate_blog_post."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, brandId }) => {
@@ -1049,18 +1005,18 @@ export function registerBlogTools(server: McpServer) {
   // ── Create blog author ────────────────────────────────────────────────────
   server.tool(
     "create_blog_author",
-    "Create a new author for blog articles (a default avatar is assigned if none is passed; use generate_blog_author for an AI-written persona). Returns an authorId that can be used in generate_blog_post and update_blog_article. Only firstName/lastName are required — pass the bio/social fields too so bylines aren't name-only. Calls the PostKing Agent API (`POST /api/agent/v1/brands/{brandId}/authors`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/publications-and-articles.",
+    "Create a blog article author. Default avatar if none passed. For an AI-written persona use generate_blog_author. Returns authorId for generate_blog_post and update_blog_article. Pass bio and social fields too so bylines aren't name-only.",
     {
-      firstName: z.string().describe("Author first name"),
-      lastName: z.string().describe("Author last name"),
-      email: z.string().optional().describe("Author email address"),
-      url: z.string().optional().describe("Author's personal/portfolio URL (byline link)."),
-      about: z.string().optional().describe("Short author bio shown on their byline/archive page."),
-      linkedin: z.string().optional().describe("LinkedIn profile URL."),
-      twitter: z.string().optional().describe("Twitter/X profile URL."),
-      youtube: z.string().optional().describe("YouTube channel URL."),
-      website: z.string().optional().describe("Author's website URL (distinct from the personal/portfolio `url` field)."),
-      avatar: z.string().optional().describe("Avatar image URL for the author's byline."),
+      firstName: z.string(),
+      lastName: z.string(),
+      email: z.string().optional(),
+      url: z.string().optional().describe("Personal/portfolio URL (byline link)."),
+      about: z.string().optional().describe("Short byline bio."),
+      linkedin: z.string().optional().describe("Profile URL."),
+      twitter: z.string().optional().describe("Profile URL."),
+      youtube: z.string().optional().describe("Channel URL."),
+      website: z.string().optional().describe("Website URL, distinct from url."),
+      avatar: z.string().optional().describe("Image URL."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ firstName, lastName, email, url, about, linkedin, twitter, youtube, website, avatar, brandId }) => {
@@ -1086,19 +1042,19 @@ export function registerBlogTools(server: McpServer) {
   // ── Update blog author ────────────────────────────────────────────────────
   server.tool(
     "update_blog_author",
-    "Update an existing blog author (partial: only the fields you pass change, everything else is left intact). Pass an empty string to clear an optional field; names cannot be cleared. Use list_blog_authors to find the authorId. Calls the PostKing Agent API (`PATCH /api/agent/v1/brands/{brandId}/authors/{authorId}`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/blogs-seo/publications-and-articles.",
+    "Update a blog author. Only fields you pass change. Empty string clears an optional field; names cannot be cleared.",
     {
-      authorId: z.string().describe("Author ID (from list_blog_authors or create_blog_author)"),
-      firstName: z.string().optional().describe("Author first name"),
-      lastName: z.string().optional().describe("Author last name"),
-      email: z.string().optional().describe("Author email address"),
-      url: z.string().optional().describe("Author's personal/portfolio URL (byline link)."),
-      about: z.string().optional().describe("Short author bio shown on their byline/archive page."),
-      linkedin: z.string().optional().describe("LinkedIn profile URL."),
-      twitter: z.string().optional().describe("Twitter/X profile URL."),
-      youtube: z.string().optional().describe("YouTube channel URL."),
-      website: z.string().optional().describe("Author's website URL (distinct from the personal/portfolio `url` field)."),
-      avatar: z.string().optional().describe("Avatar image URL for the author's byline."),
+      authorId: z.string().describe("From list_blog_authors or create_blog_author"),
+      firstName: z.string().optional(),
+      lastName: z.string().optional(),
+      email: z.string().optional(),
+      url: z.string().optional().describe("Personal/portfolio URL (byline link)."),
+      about: z.string().optional().describe("Short byline bio."),
+      linkedin: z.string().optional().describe("Profile URL."),
+      twitter: z.string().optional().describe("Profile URL."),
+      youtube: z.string().optional().describe("Channel URL."),
+      website: z.string().optional().describe("Website URL, separate from url."),
+      avatar: z.string().optional().describe("Avatar image URL."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ authorId, firstName, lastName, email, url, about, linkedin, twitter, youtube, website, avatar, brandId }) => {
@@ -1124,10 +1080,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Generate blog author ──────────────────────────────────────────────────
   server.tool(
     "generate_blog_author",
-    "Generate a plausible domain-expert author (first name, last name, bio, and a bundled avatar) grounded in the brand's info, and save it as a new author. Returns the created author with its authorId. Never invents website/social links — add those afterwards with update_blog_author. Free. Pass save=false to preview without saving.",
+    "Generate a domain-expert author (name, bio, bundled avatar) from brand info and save it; returns authorId. Adds no website or social links: use update_blog_author. Free.",
     {
-      language: z.string().optional().describe("Language code for the bio (e.g. 'en', 'cs'). Defaults to the brand's content language."),
-      save: z.boolean().optional().describe("Default true: save the generated author. false returns the unsaved preview only."),
+      language: z.string().optional().describe("Bio language code, e.g. 'en', 'cs'. Omit for the brand's content language."),
+      save: z.boolean().optional().describe("Default true. false returns an unsaved preview."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ language, save, brandId }) => {
@@ -1142,10 +1098,10 @@ export function registerBlogTools(server: McpServer) {
   // ── Set default blog author ───────────────────────────────────────────────
   server.tool(
     "set_default_blog_author",
-    "Set (or clear) the default author for NEW blog articles. Without publicationId it sets the brand-wide default; with publicationId it sets that publication's default, which wins over the brand default. Resolution for a new article: explicit authorId > publication default > brand default > oldest active author. The author must be an active author of the brand (list_blog_authors). Pass authorId: null to clear. Existing articles are not changed (use update_blog_article with authorId).",
+    "Set or clear the default author for new blog articles: brand-wide, or per publication with publicationId. Precedence: explicit authorId > publication default > brand default > oldest active author. Existing articles unchanged (use update_blog_article with authorId).",
     {
-      authorId: z.string().nullable().describe("Author ID (from list_blog_authors), or null to clear the default"),
-      publicationId: z.string().optional().describe("Publication ID (from list_publications). Omit to set the brand-wide default."),
+      authorId: z.string().nullable().describe("Active author from list_blog_authors; null clears the default"),
+      publicationId: z.string().optional().describe("From list_publications. Omit for brand-wide."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ authorId, publicationId, brandId }) => {
@@ -1176,10 +1132,10 @@ export function registerBlogTools(server: McpServer) {
 
   server.tool(
     "set_side_page_author_defaults",
-    "Set who is credited as author on the brand's side pages, per kind. Values: a BlogAuthor id (from list_blog_authors; must be an active author of the brand), \"none\" (show no author; the brand is credited instead), or null (follow the blog default author). Omit a kind to leave it unchanged. Applies to pages that have no author set of their own.",
+    `Set the default author credited on the brand's side pages, per kind. Each value: an active BlogAuthor id of this brand (from list_blog_authors), "none" (no author; brand is credited), or null (follow blog default author). Omitted kinds stay unchanged. Applies only to pages without their own author.`,
     {
-      comparison: z.string().nullable().optional().describe("Comparison pages: author id, \"none\", or null to follow the blog default author."),
-      feature: z.string().nullable().optional().describe("Feature/spotlight and other long-form side pages: author id, \"none\", or null to follow the blog default author."),
+      comparison: z.string().nullable().optional().describe("Comparison pages."),
+      feature: z.string().nullable().optional().describe("Feature/spotlight and other long-form side pages."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ comparison, feature, brandId }) => {
@@ -1198,7 +1154,7 @@ export function registerBlogTools(server: McpServer) {
   // ── List publications ─────────────────────────────────────────────────────
   server.tool(
     "list_publications",
-    "List all blog publications (the containers that blog articles live under). detail='short' returns id+name+languageCode+publicUrl; detail='medium' adds pathPrefix, hostingMode and the public URL settings (siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash) plus the computed publicUrl (index) and exampleArticleUrl; detail='full' returns raw rows. On a brand publishing in more than one language (see get_brand_languages), languageCode is how you tell same-brand publications apart. Distinct from list_publishing_connections which lists external platforms like WordPress.",
+    "List blog publications (containers for blog articles). short: id, name, languageCode, publicUrl. medium adds pathPrefix, hostingMode, public URL settings (siteBaseUrl, articlePattern, categoryPattern, uncategorizedSegment, trailingSlash), index publicUrl and exampleArticleUrl. full: raw rows. languageCode tells apart publications of a multilingual brand. For external platforms like WordPress use list_publishing_connections.",
     {
       detail: detailParam("short"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -1239,12 +1195,12 @@ export function registerBlogTools(server: McpServer) {
   // ── SEO roadmap ───────────────────────────────────────────────────────────
   server.tool(
     "get_seo_roadmap",
-    "View the SEO / GEO content roadmap — suggested blog topics, keywords, and completion status. detail='short' returns stats only; detail='medium' adds slim item list (id+title+status+keyword); detail='full' (default) returns raw response.",
+    "View the SEO/GEO content roadmap: suggested blog topics, keywords, completion status. detail: short = stats only; medium = id, title, status, keyword per item; full (default) = raw.",
     {
-      status: z.enum(["suggested", "in_progress", "completed", "ignored"]).optional().describe("Filter by status. Omit for everything except ignored (hidden) items."),
-      type: z.enum(["blog_article", "side_page", "tool", "refresh"]).optional().describe("Filter by item type; \"refresh\" = rewrite of an existing page"),
-      priority: z.enum(["high", "medium", "low"]).optional().describe("Filter by priority"),
-      clusterId: z.string().optional().describe("Filter to one cluster ID"),
+      status: z.enum(["suggested", "in_progress", "completed", "ignored"]).optional().describe("Omit for all except ignored."),
+      type: z.enum(["blog_article", "side_page", "tool", "refresh"]).optional().describe("refresh = rewrite of an existing page"),
+      priority: z.enum(["high", "medium", "low"]).optional(),
+      clusterId: z.string().optional().describe("Cluster ID filter"),
       detail: detailParam("full"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },

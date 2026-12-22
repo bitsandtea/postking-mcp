@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { config, getToken, getTransport, getTokenWithSource, toPublicTokenSource } from "../config.js";
 import { saveToken, deleteToken } from "../auth.js";
 import { api } from "../client.js";
+import { apiFetch } from "../apiFetch.js";
 import {
   clearPendingLogin,
   decideReuse,
@@ -53,7 +54,7 @@ async function fetchJson<T>(path: string, body?: unknown): Promise<T> {
   const url = `${config.apiUrl}${path}`;
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await apiFetch(url, {
       method: body !== undefined ? "POST" : "GET",
       headers: DEVICE_HEADERS,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -75,7 +76,7 @@ async function pollToken(deviceCode: string): Promise<TokenResponse> {
   const tokenUrl = `${config.apiUrl}/api/agent/auth/device/token`;
   let tokenRes: Response;
   try {
-    tokenRes = await fetch(tokenUrl, {
+    tokenRes = await apiFetch(tokenUrl, {
       method: "POST",
       headers: DEVICE_HEADERS,
       body: JSON.stringify({ device_code: deviceCode }),
@@ -116,10 +117,7 @@ export function registerAuthTools(server: McpServer) {
   // ── login_start ───────────────────────────────────────────────────────────
   server.tool(
     "login_start",
-    [
-      "Start the PostKing login flow. Returns a URL and short code for the user to visit in their browser.",
-      "IMPORTANT: Immediately after this tool returns, show the URL + code to the user and then call `login_complete` — it will wait (polling in the background) until the user approves the request in their browser, so there is no need to ask the user to tell you when they are done.",
-    ].join(" "),
+    "Start PostKing login. Returns a URL and short code. Show both to the user, then immediately call login_complete, which waits for browser approval; don't ask the user to say when done.",
     {},
     async () => {
       if (getTransport() === "http") {
@@ -152,7 +150,7 @@ export function registerAuthTools(server: McpServer) {
         const decision = decideReuse(answer);
         if (decision === "logged_in" && answer?.access_token) {
           clearPendingLogin();
-          saveToken(answer.access_token);
+          saveToken(answer.access_token, config.apiUrl);
           return { content: [{ type: "text" as const, text: loggedInText() }] };
         }
         if (decision === "show_again") {
@@ -186,7 +184,7 @@ export function registerAuthTools(server: McpServer) {
   // ── login_complete ────────────────────────────────────────────────────────
   server.tool(
     "login_complete",
-    "Wait for the user to approve the PostKing login code in their browser and then save the token. Polls automatically; call this immediately after `login_start`.",
+    "Call right after login_start. Polls until the user approves the code in their browser, then saves the token.",
     {},
     async () => {
       if (getTransport() === "http") {
@@ -218,7 +216,7 @@ export function registerAuthTools(server: McpServer) {
 
         if (data.access_token) {
           clearPendingLogin();
-          saveToken(data.access_token);
+          saveToken(data.access_token, config.apiUrl);
           return { content: [{ type: "text" as const, text: loggedInText() }] };
         }
 
@@ -272,7 +270,7 @@ export function registerAuthTools(server: McpServer) {
   // ── whoami ────────────────────────────────────────────────────────────────
   server.tool(
     "whoami",
-    "Return the profile of the currently authenticated PostKing user (email, plan, credit balance, token source).",
+    "Current user's email, plan, credit balance and token source.",
     {},
     async () => {
       const tokenResult = getTokenWithSource();

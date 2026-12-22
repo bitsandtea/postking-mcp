@@ -5,8 +5,7 @@ import { api, ApiError } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { detailParam, project, projectList, type Projector } from "../../detail.js";
 import { brandDashboardUrl } from "../../links.js";
-import { etaFor } from "../../etas.js";
-import { SUPPORTED_LANGUAGE_CODES, LANGUAGE_CODE_LIST_TEXT, languageParam } from "../../languages.js";
+import { SUPPORTED_LANGUAGE_CODES, languageParam } from "../../languages.js";
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../../cannibalizationGuard.js";
 import { apiPath, apiQuery } from "../../apiPath.js";
 
@@ -238,36 +237,27 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6b. List briefs ───────────────────────────────────────────────────────
   server.tool(
     "seo_list_briefs",
-    [
-      "Returns ALL briefs across EVERY status by default — do NOT add a status filter unless the user explicitly asks. `statusBreakdown` gives the per-status counts (match these to the dashboard's brief count). NOTE: briefs whose generation is still in-flight may not appear here yet — check `list_operations` / `get_job` for in-progress generation.",
-      "Returns short detail by default: {id, type, status, title} per brief.",
-      "Briefs with kind=\"refresh\" rewrite an existing page (refreshPageUrl) instead of writing a new article.",
-      "Use detail=\"medium\" for compact summary (kind, clusterId, clusterName, briefSummary, sidePageUrl, generationError, blogArticleId, generatedAt, approvedAt) or detail=\"full\" for raw briefs including briefData outline.",
-      "To inspect a single brief's full outline, call seo_get_brief with detail=\"full\".",
-      "Filters: status (CSV — e.g. 'pending_review,approved'), type (CSV — e.g. 'blog,comparison,landing'), clusterId, roadmapItemId, q (cluster-name fuzzy match), limit (default 50, max 200), cursor.",
-      `Multilingual brands: pass \`language\` to scope to briefs whose roadmap item is in ONE of the brand's languages (${LANGUAGE_CODE_LIST_TEXT}). Omitting it returns briefs in EVERY language mixed together — always pass it once a brand has more than one configured language, otherwise counts and titles will look wrong for that language.`,
-      "Response shape: { count, total, nextCursor, statusBreakdown, detail, briefs: [...] }.",
-    ].join(" "),
+    "List SEO briefs, all statuses by default; don't filter by status unless the user asks. statusBreakdown has per-status counts. In-progress generations may be missing (check list_operations / get_job). kind='refresh' briefs rewrite an existing page (refreshPageUrl). detail: short = id, type, status, title; medium = summary; full = raw. One outline: seo_get_brief. Pass language on multilingual brands, else languages are mixed.",
     {
       status: z
         .string()
         .optional()
-        .describe("CSV of statuses: pending_review | approved | rejected | writing | drafted | published | failed | needs_human_review"),
+        .describe("CSV: pending_review, approved, rejected, writing, drafted, published, failed, needs_human_review"),
       type: z
         .string()
         .optional()
-        .describe("CSV of brief types: blog | comparison | tool | landing"),
-      clusterId: z.string().optional().describe("Filter to briefs under one cluster"),
-      roadmapItemId: z.string().optional().describe("Filter to briefs for a single roadmap item"),
-      q: z.string().optional().describe("Fuzzy match on cluster name"),
+        .describe("CSV: blog, comparison, tool, landing"),
+      clusterId: z.string().optional(),
+      roadmapItemId: z.string().optional(),
+      q: z.string().optional().describe("Fuzzy cluster name"),
       language: z
         .enum(SUPPORTED_LANGUAGE_CODES)
         .optional()
         .describe(
-          `Filter to briefs whose roadmap item is in this content language (${LANGUAGE_CODE_LIST_TEXT}). Omit to return briefs in every language mixed together.`
+          `${SUPPORTED_LANGUAGE_CODES.join(", ").replace(/, ([^,]+)$/, " or $1")}. Omit = all languages.`
         ),
-      limit: z.number().int().min(1).max(200).optional().describe("Page size (default 50)"),
-      cursor: z.string().optional().describe("Pagination cursor from a previous page"),
+      limit: z.number().int().min(1).max(200).optional().describe("Default 50, max 200."),
+      cursor: z.string().optional().describe("nextCursor from previous page"),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -318,15 +308,9 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6c. Get one brief ─────────────────────────────────────────────────────
   server.tool(
     "seo_get_brief",
-    [
-      "Fetch a single SeoBrief by id, including its briefData outline, status, roadmap item, and cluster.",
-      "Returns full detail by default (complete brief incl briefData). Use detail=\"medium\" for {id, type, status, title, clusterName, briefSummary, sidePageUrl, kind, truths, truthConflicts; refresh briefs add refreshPageUrl + changes[{action, text}]} or detail=\"short\" for {id, type, status}.",
-      "`truths` lists the brand truths this brief says the page will be written from: [{truthId, name, reason, status}] (full detail adds slug, contentHash, snapshot). status `current` = unchanged; `changed` = the truth was edited since the brief was resolved (regenerate the page to pick it up, or re-resolve with seo_resolve_brief_truths); `deleted` = the truth no longer exists. `truthConflicts` flags truths that contradict each other.",
-      "Use to inspect a brief before refining it with seo_edit_brief or approving it with seo_approve_briefs.",
-      "A side_page brief (type \"side_page\", deep feature / how-to / use-case page) carries briefData.serp, serpFormat, sources, stats, grounding, truthResolution, targeting.wordCountRange, targetKey and an `outline` shaped by pageType: how_to → explainer, needs, steps[5-8], mistakes, summary, productCard; feature → problem, rows[4-6], extras, facts, limits; use_case → problem, jobs[2-4] with rows[2-3], included, proof. Every step/row plans purpose, lengthWords, sourceUrls, optional productAngle and mediaPlan, and keeps a stable `id` (stp_…) that becomes the page's media slot key.",
-    ].join(" "),
+    "Fetch one SEO brief by id: outline (briefData), status, roadmap item, cluster. medium detail adds title, briefSummary, sidePageUrl, truths, truthConflicts (refresh briefs: refreshPageUrl, changes). truths = brand truths the page is written from; status current, changed (edited since; regenerate the page or re-resolve with seo_resolve_brief_truths) or deleted. truthConflicts flags contradictions. Inspect before seo_edit_brief or seo_approve_briefs. side_page briefs have an outline per pageType; step/row ids (stp_...) become media slot keys.",
     {
-      briefId: z.string().describe("Brief ID from seo_list_briefs"),
+      briefId: z.string().describe("From seo_list_briefs"),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -344,66 +328,56 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── Create a single custom brief (generate-one) ───────────────────────────
   server.tool(
     "seo_create_custom_brief",
-    (() => {
-      const eta = etaFor("seo_brief_generate");
-      return [
-        "Create a single custom SEO brief on demand — the MCP entry point for the 'generate-one' custom-brief flow (previously only reachable via raw agent-v1 REST).",
-        "Pass `clusterId` (from seo_create_cluster or seo_list_clusters) to add this brief into an EXISTING named cluster. Omit `clusterId` to fall back to the legacy behavior: a throwaway single-brief cluster is minted automatically (tagged origin=\"manual\").",
-        "type \"side_page\" + `pageType` (feature | how_to | use_case) plans a researched side page (optional `key` = page URL path, `parentSlug` = parent landing page, default the primary one). Approving it with seo_approve_briefs writes the page (article credits, ~4-7 min). For a one-call page use generate_side_page with depth \"deep\" instead.",
-        "Async — returns `{ operationId, status }`. Poll get_job with the operationId until state is 'completed' (or 'failed'/'partially_failed'/'cancelled' on error), then call seo_get_brief with the briefId from the completed operation's result to read the generated outline.",
-        ...(eta ? [`Typically takes ${eta}.`] : []),
-      ].join(" ");
-    })(),
+    "Create one custom SEO brief. clusterId adds it to an existing cluster (seo_create_cluster / seo_list_clusters); omitted = new one-brief cluster. type 'side_page' + pageType plans a researched side page; approving it with seo_approve_briefs writes it (article credits, ~4-7 min). One-call alternative: generate_side_page with depth 'deep'. Async (~2-5 min): returns operationId; poll get_job until completed/failed/partially_failed/cancelled, then seo_get_brief with the briefId from the result.",
     {
-      pillarKeyword: z.string().min(1).describe("Primary keyword/topic this brief targets"),
+      pillarKeyword: z.string().min(1).describe("Primary keyword/topic"),
       supportingKeywords: z
         .array(z.string().min(1))
         .optional()
-        .describe("Additional supporting keywords to weave into the brief (default: none)"),
+        .describe("Additional keywords"),
       type: z
         .enum(["blog", "comparison", "tool", "landing", "side_page"])
-        .describe("Brief type. \"side_page\" = researched feature / how-to / use-case side page (requires pageType)."),
+        .describe("'side_page' requires pageType."),
       pageType: z
         .enum(["feature", "how_to", "use_case"])
         .optional()
-        .describe("side_page only (required there): feature = one feature or service; how_to = step-by-step guide; use_case = one kind of customer and their jobs."),
+        .describe("side_page only, required: feature = one feature/service; how_to = step-by-step; use_case = one customer type and their jobs."),
       key: z
         .string()
         .min(1)
         .optional()
-        .describe("side_page only: the page URL path, e.g. \"features/scheduler\" (up to 2 segments). Omitted = derived from the keyword."),
+        .describe("side_page only: URL path, max 2 segments, e.g. 'features/scheduler'. Default from keyword."),
       parentSlug: z
         .string()
         .min(1)
         .optional()
-        .describe("side_page only: slug of the landing page to put the page under. Omitted = the brand's primary landing page."),
-      intent: z.string().optional().describe("Optional search-intent hint for the writer"),
+        .describe("side_page only: parent landing slug. Default primary page."),
+      intent: z.string().optional().describe("Search-intent hint"),
       research: z
         .object({
-          grounded: z.boolean().optional().describe("Whether to ground the brief in live research"),
-          tier: z.enum(["hub", "spoke", "side_page"]).optional().describe("Content tier for grounding depth"),
+          grounded: z.boolean().optional().describe("Ground in live research"),
+          tier: z.enum(["hub", "spoke", "side_page"]).optional().describe("Grounding depth tier"),
         })
-        .optional()
-        .describe("Optional research/grounding configuration"),
+        .optional(),
       selectedCompetitors: z
         .array(
           z.object({
-            competitorId: z.string().describe("Competitor ID"),
-            name: z.string().describe("Competitor name"),
-            domain: z.string().describe("Competitor domain"),
+            competitorId: z.string(),
+            name: z.string(),
+            domain: z.string(),
           })
         )
         .optional()
-        .describe("Competitors to ground the brief against"),
+        .describe("Competitors to ground against"),
       clusterId: z
         .string()
         .optional()
-        .describe("Existing KeywordCluster ID (from seo_create_cluster / seo_list_clusters) to add this brief into. Omit for the legacy throwaway-cluster behavior."),
+        .describe("Existing cluster ID."),
       languageCode: z
         .string()
         .optional()
         .describe(
-          "DataForSEO-vocabulary language code (e.g. \"en\", \"cs\" — NOT a BCP-47 code) for a NEW synthetic cluster, only meaningful when clusterId is omitted. Ignored when clusterId is supplied — an existing cluster's language is already fixed by its members. Omit to use the brand's default SEO research language."
+          "DataForSEO code (e.g. 'en', 'cs', not BCP-47). Only for a new cluster; ignored with clusterId. Default: brand's research language."
         ),
       brandId: brandOpt,
     },
@@ -442,49 +416,40 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6d. Edit a brief ──────────────────────────────────────────────────────
   server.tool(
     "seo_edit_brief",
-    [
-      "Edit an SeoBrief before approval. The inner route does NOT accept free-text 'instructions' — refinement is structured.",
-      "Pass `briefData` (the full replacement JSON for the brief outline — H2s, FAQs, keyword targets, etc.) and/or `status` ('approved' | 'rejected').",
-      "Approving via this tool fires L4 article/comparison generation immediately and returns { brief, operationId } — prefer seo_approve_briefs for the canonical approval step.",
-      "Typical refinement loop: seo_get_brief → mutate briefData locally → seo_edit_brief with the new briefData (status omitted) → seo_approve_briefs.",
-      "side_page briefs: edit the `outline` items (purpose, lengthWords, sourceUrls, mediaPlan, titles/headlines) in place and keep each item's `id` — ids are kept so media slots survive; new items get fresh ids. On a side_page brief that already has a page (status drafted), `status: \"approved\"` regenerates the page from the brief (new draft version, same item ids and slot keys).",
-      "To change which brand truths the page is written from, pass `truthIds: { add?: string[], remove?: string[] }` ON ITS OWN (not with briefData or status). Added ids must be existing, non-deleted truths of this brand (brand_truth_list); they are stored with reason \"Added manually\". Returns { brief, truths, truthConflicts }.",
-    ].join(" "),
+    "Edit an SEO brief before approval. No free-text instructions: send full replacement briefData and/or status. Loop: seo_get_brief, edit briefData, send it (no status), then seo_approve_briefs. status approved here generates immediately and returns {brief, operationId}; prefer seo_approve_briefs. side_page briefs: edit outline items (purpose, lengthWords, sourceUrls, mediaPlan, titles) in place and keep each item's id (media slots survive; new items get new ids). Approving a drafted side_page brief regenerates the page as a new draft version. To change brand truths, send truthIds alone; returns {brief, truths, truthConflicts}.",
     {
-      briefId: z.string().describe("Brief ID from seo_list_briefs"),
+      briefId: z.string().describe("From seo_list_briefs."),
       briefData: jsonObject
         .optional()
-        .describe("Full structured replacement for the brief outline (object). Pulled from seo_get_brief, edited, sent back."),
+        .describe("Full replacement brief outline (H2s, FAQs, keywords...), from seo_get_brief then edited."),
       status: z
         .enum(["approved", "rejected"])
         .optional()
-        .describe("Flip to 'approved' (fires generation) or 'rejected'. Omit to update briefData without changing status."),
+        .describe("approved fires generation. Omit to only update briefData."),
       voiceProfileId: z
         .string()
         .optional()
-        .describe("When approving, write in this voice profile."),
+        .describe("On approval, write in this voice."),
       attachedAssetId: z
         .string()
         .optional()
-        .describe("When approving, attach an existing asset to the article."),
+        .describe("On approval, attach this existing asset."),
       parentSource: z
         .enum(["current", "published"])
         .optional()
-        .describe("Landing-brief approval: which parent LP draft to extend from."),
+        .describe("Landing briefs: which parent page draft to extend."),
       truthIds: z
         .object({
-          add: z.array(z.string().min(1)).max(50).optional().describe("Brand truth ids to add to the brief"),
-          remove: z.array(z.string().min(1)).max(50).optional().describe("Brand truth ids to remove from the brief"),
+          add: z.array(z.string().min(1)).max(50).optional(),
+          remove: z.array(z.string().min(1)).max(50).optional(),
         })
         .optional()
-        .describe("Add/remove brand truths the page will be written from. Send alone — not with briefData or status."),
+        .describe("Add/remove brand truths the page is written from. Send alone, without briefData or status. Ids from brand_truth_list."),
       verify: z
         .boolean()
         .optional()
         .describe(
-          "When approving an article-type brief, override the brand's default automatic verification pass (brand.brandSettings.seoVerification.enabled). " +
-            "When on (the brand default unless disabled), the written article runs through an automated fact/quality check and — if it fails — one repair attempt before finalizing; a brief that still fails after repair is flagged needs_human_review instead of drafted. " +
-            "No extra credits — it costs additional generation time (one or two extra LLM passes), not credit balance. Pass false to skip the check and always finalize as first written."
+          "On approving an article: override the brand's auto fact/quality check (on by default). Failure gets one repair, then needs_human_review. No extra credits, only time. false skips."
         ),
       brandId: brandOpt,
     },
@@ -509,15 +474,7 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6e. Approve briefs ────────────────────────────────────────────────────
   server.tool(
     "seo_approve_briefs",
-    [
-      "Approves one or more SeoBriefs and AUTO-fires L4 article/comparison generation immediately — do NOT call seo_write_article after this.",
-      `Typically takes ${etaFor("seo_article_generate")}.`,
-      "After approval, poll each returned operationId with get_job until state is `completed` (or `failed`/`partially_failed`/`cancelled` on error). A brief in status `writing` means generation is already in progress — poll the existing operation, do not re-submit.",
-      "A side_page brief writes its feature / how-to / use-case side page on the parent landing page (article credits, ~4-7 min; needs a landing page, 409-style failure when a different kind of page already holds its URL). The completed job result carries sidePageId, sidePageSlug, wordCount and verification.",
-      "A REFRESH brief (kind=\"refresh\", from a refresh roadmap item) does not write a new article: approving it REWRITES the existing article in place, following briefData.changes (rewrite/add/keep/remove). Check seo_get_brief first and confirm with the user. (seo_write_article does NOT work on refresh briefs: 400 not_supported_for_refresh.)",
-      "Body: briefIds (array, max 200).",
-      "Response: { approved, failed: [{briefId, reason}], operationIds, operations: [{briefId, operationId, type}] }.",
-    ].join(" "),
+    "Approve briefs; this AUTO-starts article/comparison generation (~3-8 min each), so do NOT call seo_write_article after. Poll each returned operationId with get_job until completed, failed, partially_failed or cancelled. Brief status 'writing' = already running: poll, don't re-submit. side_page briefs write a feature/how-to/use-case side page on the parent landing page (article credits, ~4-7 min; needs a landing page; fails if another kind of page holds the URL); result has sidePageId and sidePageSlug. REFRESH briefs (kind=refresh) REWRITE the existing article in place per briefData.changes: check seo_get_brief and confirm with the user first (seo_write_article returns 400 on them). Returns approved, failed[{briefId, reason}], operationIds, operations.",
     {
       briefIds: z
         .array(z.string().min(1))
@@ -540,17 +497,10 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6f. Regenerate a brief ────────────────────────────────────────────────
   server.tool(
     "seo_regenerate_brief",
-    [
-      "Re-runs L3 brief generation for a single brief (scoped to its cluster).",
-      "Typically takes ~2–5 min.",
-      "Async — returns `{operationId, status}`. Poll `get_job` with the operationId until `state` is `completed` (or `failed`/`partially_failed`/`cancelled` on error), then re-fetch with seo_get_brief to see the refreshed briefData.",
-      "Use when the existing brief's outline is unusable and a structured seo_edit_brief won't recover it.",
-    ].join(" "),
+    "Regenerate one brief, ~2-5 min. Async: returns operationId; poll get_job until completed (or failed/partially_failed/cancelled), then seo_get_brief. Use when the outline is unusable and seo_edit_brief won't fix it.",
     {
-      briefId: z.string().describe("Brief ID from seo_list_briefs"),
-      language: languageParam(
-        "Wins over the brief's cluster's own language for this regeneration. Omit to regenerate in the cluster's existing language."
-      ),
+      briefId: z.string().describe("From seo_list_briefs."),
+      language: languageParam("Output language; overrides the cluster's. Omit to keep the cluster's existing language. Don't pass 'en' to mean unspecified. Doesn't translate existing content."),
       brandId: brandOpt,
     },
     async ({ briefId, language, brandId }) => {
@@ -568,13 +518,9 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6g. Re-resolve the brand truths a brief is written from ──────────────
   server.tool(
     "seo_resolve_brief_truths",
-    [
-      "Re-resolves which brand truths a brief's page will be written from, and stores the result on the brief. Synchronous — returns in a few seconds; no operation to poll.",
-      "A brief stores the brand truths (facts, audience truths, negative space) chosen for that page, each with a short reason. Use this after editing brand truths, or when the stored set looks wrong or stale. Manual additions/removals made with seo_edit_brief `truthIds` are replaced by the fresh selection.",
-      "Response: { truths: [{truthId, slug, name, reason, contentHash, snapshot, status}], truthConflicts: [{truthIds, note}], resolvedAt }. status `current` = unchanged; `changed` = the truth was edited since the brief was resolved (regenerate the page to pick it up); `deleted` = the truth no longer exists.",
-    ].join(" "),
+    "Re-select which brand truths a brief's page is written from and store them on the brief. Synchronous, a few seconds. Use after editing brand truths or when the stored set looks wrong or stale. Replaces manual additions/removals made with seo_edit_brief truthIds. Returns truths (with truthId, reason, status) and truthConflicts. status: current = unchanged; changed = truth edited since resolved (regenerate the page to use it); deleted = truth gone.",
     {
-      briefId: z.string().describe("Brief ID from seo_list_briefs"),
+      briefId: z.string().describe("From seo_list_briefs."),
       brandId: brandOpt,
     },
     async ({ briefId, brandId }) => {
@@ -590,21 +536,13 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 6h. Cannibalization preflight ─────────────────────────────────────────
   server.tool(
     "seo_check_cannibalization",
-    [
-      "Read-only preflight — NO writes, NO credits charged. Checks whether a proposed article title/keyword would duplicate an existing published article or an in-flight brief before you write anything.",
-      "Call this BEFORE seo_write_article or generate_blog_post when you're unsure whether the brand already has content on this topic. It's optional — seo_write_article/generate_blog_post already run the same guard server-side and will 409 with the same outcome shape if you skip straight to writing.",
-      "Response is a CannibalizationGuardOutcome: { decision: 'create'|'refresh'|'blocked', reason, matches: [...], targetArticleId?, conflictingBriefId?, similarity? }.",
-      "decision='create': no conflict, proceed with seo_write_article/generate_blog_post as normal.",
-      "decision='refresh': an existing article already covers this — call refresh_blog_article with `targetArticleId` (from this response) as `blogId` INSTEAD of writing a new article.",
-      "decision='blocked': an in-flight brief already covers this keyword (`conflictingBriefId`) — wait for it to resolve, do not force.",
-      "Only pass forceCannibalization: true to seo_write_article/generate_blog_post when the USER has explicitly said they want a duplicate/second article anyway — never decide this on your own initiative.",
-    ].join(" "),
+    "Read-only, free check whether a proposed article would duplicate a published article or in-flight brief. Optional before seo_write_article or generate_blog_post, which run the same guard and 409 with the same outcome. Returns {decision, reason, matches, targetArticleId?, conflictingBriefId?, similarity?}. create: proceed. refresh: call refresh_blog_article with blogId = targetArticleId instead of writing a new one. blocked: an in-flight brief (conflictingBriefId) covers the keyword; wait, don't force. Pass forceCannibalization: true to the write tools only if the USER explicitly asked for a duplicate article.",
     {
-      title: z.string().min(1).describe("Proposed article title"),
-      primaryKeyword: z.string().min(1).describe("Proposed article's primary target keyword"),
-      languageCode: z.string().optional().describe("Content language to scope the check to (omit to use the brand's default)"),
-      briefId: z.string().optional().describe("SeoBrief ID this check is for, if one already exists"),
-      exactOnly: z.boolean().optional().describe("Restrict matching to exact slug/title/keyword matches only, skipping embedding/LLM similarity (default false)"),
+      title: z.string().min(1).describe("Proposed article title."),
+      primaryKeyword: z.string().min(1).describe("Primary target keyword."),
+      languageCode: z.string().optional().describe("Language to scope the check. Omit for the brand's default."),
+      briefId: z.string().optional().describe("SeoBrief id, if one exists for this article."),
+      exactOnly: z.boolean().optional().describe("Only exact slug/title/keyword matches, no similarity matching. Default false."),
       brandId: brandOpt,
     },
     async ({ title, primaryKeyword, languageCode, briefId, exactOnly, brandId }) => {
@@ -624,47 +562,34 @@ export function registerSeoBriefTools(server: McpServer) {
   // ── 7. Write article ──────────────────────────────────────────────────────
   server.tool(
     "seo_write_article",
-    [
-      "ALTERNATIVE write path — only call this when a brief was NOT approved via seo_approve_briefs (which already auto-generates). If the brief status is `writing`, generation is already in progress — poll the existing operationId with get_job until state is `completed` rather than calling this again.",
-      "Step 7 (manual path). Draft a full blog article for a roadmap item. Uses credits.",
-      `Typically takes ${etaFor("seo_article_generate")}.`,
-      "Precondition: the brief for this roadmap item must be in status `approved`. If the brief is still `drafted` or `pending_review`, review with `seo_list_briefs` / `seo_get_brief`, refine with `seo_edit_brief`, then approve with `seo_approve_briefs` (which will auto-generate).",
-      "Returns an articleId that can be reviewed, edited, or published.",
-      "attachedAssetId, verify, language, and authorId only apply to article (blog) briefs — for comparison/landing-type roadmap items the server silently ignores all four and generates the page through the comparison/landing pipeline instead.",
-      "Cannibalization guard: this write is checked server-side before drafting. Optionally preflight with seo_check_cannibalization first. On a 409 response here (or a preflight decision of 'refresh'), call refresh_blog_article with the guard's `targetArticleId` as `blogId` INSTEAD of retrying this tool. On decision 'blocked', an in-flight brief already covers this keyword (`conflictingBriefId`) — wait for it, don't force. Only pass forceCannibalization: true when the USER has explicitly said they want a duplicate/second article anyway — never decide this yourself. A success response may carry an optional `cannibalizationGuard` field when a guard outcome was already stamped on the brief.",
-    ].join(" "),
+    "Manual write path: draft a blog article for a roadmap item. Don't use after seo_approve_briefs (it already generates); if brief status is 'writing', poll the existing operationId with get_job. Requires the brief to be 'approved' (else seo_list_briefs / seo_get_brief, seo_edit_brief, seo_approve_briefs). Uses credits, ~3-8 min, returns articleId. For comparison/landing items, attachedAssetId, verify, language and authorId are silently ignored. Server runs a cannibalization guard before drafting (optional preflight: seo_check_cannibalization). On 409 or decision 'refresh', call refresh_blog_article with targetArticleId as blogId instead of retrying. On 'blocked', an in-flight brief (conflictingBriefId) covers the keyword: wait.",
     {
-      roadmapItemId: z.string().describe("Roadmap item ID from seo_list_roadmap"),
+      roadmapItemId: z.string().describe("From seo_list_roadmap."),
       voiceProfileId: z
         .string()
         .optional()
-        .describe("Voice profile ID to write in a specific style"),
+        .describe("Voice profile to write in."),
       attachedAssetId: z
         .string()
         .optional()
-        .describe("Attach an existing brand asset as the article's hero image. Article-type briefs only."),
+        .describe("Brand asset for hero image. Articles only."),
       verify: z
         .boolean()
         .optional()
         .describe(
-          "Override the brand's default automatic verification pass (brand.brandSettings.seoVerification.enabled). " +
-            "When on (the brand default unless disabled), the written article runs through an automated fact/quality check and — if it fails — one repair attempt before finalizing; a brief that still fails after repair is flagged needs_human_review instead of drafted. " +
-            "No extra credits — it costs additional generation time (one or two extra LLM passes), not credit balance. Pass false to skip the check and always finalize as first written."
+          "Override the brand's default fact/quality check (on unless disabled; one repair, then needs_human_review). No extra credits, takes longer."
         ),
-      language: languageParam(
-        "Wins over the roadmap item's own language for this article. Omit to write in the brief's existing language."
-      ),
+      language: languageParam("Output language. Omit to keep the brief's language."),
       forceCannibalization: z
         .boolean()
         .optional()
         .describe(
-          "Bypass the cannibalization guard and write a new article even if it duplicates an existing one. " +
-            "Only set this when the USER has explicitly said they want a duplicate/second article anyway — never decide this on your own initiative."
+          "Write even if it duplicates existing content. Only when the user explicitly asks for a duplicate; never decide yourself."
         ),
       authorId: z
         .string()
         .optional()
-        .describe("Author for this article (from list_blog_authors; must be an active author of the brand). Omit to use the publication default, then the brand default (set_default_blog_author), then the oldest active author. Article-type briefs only."),
+        .describe("Active author of the brand, from list_blog_authors. Default: publication, then brand default, then oldest active. Articles only."),
       brandId: brandOpt,
     },
     async ({ roadmapItemId, voiceProfileId, attachedAssetId, verify, language, forceCannibalization, authorId, brandId }) => {

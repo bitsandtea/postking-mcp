@@ -101,18 +101,13 @@ function checkErrorMessage(err: ApiError, resetsAt: string | null): string | nul
 export function registerIndexStatusTools(server: McpServer) {
   server.tool(
     "search_index_status",
-    [
-      "Which of the brand's published pages Google has indexed, and why not for the rest. Returns `summary` counts per bucket first (plus Search Console check quota), then rows {url, contentType, bucket, coverageState, lastCrawlAt, inspectedAt}; Google's canonical is included only when it differs from the page's own. Free, reads stored results.",
-      "Statuses come from Google Search Console URL Inspection and refresh automatically: checks run spread across the day (cap 1,500 per Search Console property per day, resets at midnight Pacific), new pages get their first check about 24h after publish. A page can show `pending` until then.",
-      "Buckets: indexed = in Google. pending = not checked yet. noindex_intended = we set noindex on purpose (fine). blocked = robots.txt or a noindex we did not set stops Google (fix the block). page_error = Google could not load it (404, soft 404, server error, redirect error, access denied). other_canonical = Google chose a different URL as canonical (duplicate content; consolidate or differentiate). crawled_not_indexed = Google read it but chose not to index (improve quality, add internal links). discovered_not_crawled = Google knows the URL but has not visited it yet (add internal links, wait). unknown_to_google = Google has not found it (link to it, submit the sitemap). outside_property = the page's host is not covered by the connected Search Console property. error = the check itself failed; it is retried automatically.",
-      "Filter with `bucket` / `contentType`, or pass `url` for one page (exact match). Use `search_index_check` to re-inspect one page right now.",
-    ].join(" "),
+    "Which of the brand's published pages Google has indexed, and why not for the rest. Returns summary counts per bucket, then rows {url, contentType, bucket, coverageState, lastCrawlAt, inspectedAt} (Google's canonical only if it differs). Free, reads stored Search Console URL Inspection results that refresh automatically; new pages get a first check about 24h after publish. Use search_index_check to re-inspect one page now.\nBuckets: indexed. pending = not checked yet. noindex_intended = our deliberate noindex, fine. blocked = robots.txt or a noindex we didn't set; fix it. page_error = Google couldn't load it (404, soft 404, server error, redirect error, access denied). other_canonical = Google chose another canonical; consolidate or differentiate. crawled_not_indexed = read but not indexed; improve quality, add internal links. discovered_not_crawled = not visited yet; add internal links, wait. unknown_to_google = not found; link to it, submit sitemap. outside_property = host not in the connected Search Console property. error = check failed, retried automatically.",
     {
-      bucket: z.enum(INDEX_STATUS_BUCKETS).optional().describe("Only pages in this bucket. Problem buckets: blocked, page_error, other_canonical, crawled_not_indexed, discovered_not_crawled, unknown_to_google."),
-      contentType: z.enum(INDEX_CONTENT_TYPES).optional().describe("Only this kind of page."),
-      url: z.string().min(1).optional().describe("Exact page URL to look up."),
-      limit: z.number().int().min(1).max(500).optional().default(50).describe("Max rows (default 50, max 500)."),
-      offset: z.number().int().min(0).optional().default(0).describe("Rows to skip, for paging."),
+      bucket: z.enum(INDEX_STATUS_BUCKETS).optional(),
+      contentType: z.enum(INDEX_CONTENT_TYPES).optional(),
+      url: z.string().min(1).optional().describe("Exact page URL."),
+      limit: z.number().int().min(1).max(500).optional().default(50),
+      offset: z.number().int().min(0).optional().default(0),
       brandId: brandOpt,
     },
     async ({ bucket, contentType, url, limit, offset, brandId }) => {
@@ -130,13 +125,9 @@ export function registerIndexStatusTools(server: McpServer) {
 
   server.tool(
     "search_index_check",
-    [
-      "Re-inspect ONE published page with Google Search Console URL Inspection right now and return its fresh index status {url, bucket, coverageState, lastCrawlAt, inspectedAt}. Use after fixing a problem (see `search_index_status`) to confirm the result without waiting for the automatic cycle.",
-      "Spends one of the brand property's 1,500 daily URL Inspection checks (shared with the automatic checks; resets at midnight Pacific), so check only pages you actually changed or need an answer on. Not for bulk use: the automatic schedule already covers every page.",
-      "Errors: the URL must be a live published page of this brand; the brand needs an active Google Search Console connection; when the daily limit is reached the call is refused until the reset time.",
-    ].join(" "),
+    "Re-check one published page with Google Search Console URL Inspection now; returns {url, bucket, coverageState, lastCrawlAt, inspectedAt}. Use after fixing a problem found via search_index_status. Uses 1 of the property's 1,500 daily checks (shared with automatic checks, resets midnight Pacific; refused when spent). Not for bulk use: all pages are checked automatically. URL must be a live published page of this brand; needs an active Search Console connection.",
     {
-      url: z.string().min(1).describe("Full live URL of the published page, exactly as listed by `search_index_status`."),
+      url: z.string().min(1).describe("Full live URL, exactly as listed by search_index_status."),
       brandId: brandOpt,
     },
     async ({ url, brandId }) => {

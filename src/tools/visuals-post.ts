@@ -99,20 +99,13 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Generate post visual options ──────────────────────────────────────────
   server.tool(
     "generate_post_visual_options",
-    [
-      "Fetch available visual options for a post — card templates, library matches, stock photos.",
-      "Returns a bestPick recommendation plus categorized options per platform.",
-      "Use pick_post_visual to apply one of the returned options.",
-      "Returns slim option list with pickArgs by default (medium). Use detail='short' for counts only, 'full' for raw catalog.",
-      "Includes editInVisualEditor: a direct URL to edit the post in the visual editor (when active brand is set).",
-    ].join(" "),
+    "Get visual options for a post (card templates, library matches, stock photos): a bestPick plus per-platform options with pickArgs. Nothing is attached; apply one with pick_post_visual. Includes editInVisualEditor URL when an active brand is set. detail: short gives counts only, full gives the raw catalog.",
     {
-      postId: z.string().describe("Post ID"),
-      platform: z.string().optional().describe("Filter to a specific platform, e.g. 'linkedin'"),
+      postId: z.string(),
+      platform: z.string().optional().describe("e.g. 'linkedin'"),
       category: z
         .enum(["smart", "card", "quote", "photo", "video"])
-        .optional()
-        .describe("Filter by visual category"),
+        .optional(),
       detail: detailParam("medium"),
     },
     async ({ postId, platform, category, detail }) => {
@@ -133,16 +126,11 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Regenerate visual options ─────────────────────────────────────────────
   server.tool(
     "regenerate_post_visual",
-    [
-      "Refresh the auto-generated visual option set for a post: reloads stock photo results and regenerates quote/card templates.",
-      "It does NOT match or re-score brand library assets — AI brand-asset matching is deliberately disabled here for cost.",
-      "To attach one of your own uploaded photos, call list_assets to find the asset ID, then pick_post_visual with assetId (or assetIds for several) — no need to call this tool first.",
-      "Returns slim option list with pickArgs by default (medium). Use detail='short' for counts only, 'full' for raw catalog. Includes editInVisualEditor: a direct URL to edit the post in the visual editor (when active brand is set).",
-    ].join(" "),
+    "Refresh a post's auto-generated visual options (stock photos, quote/card templates). Does not match brand library assets; to attach your own photo use list_assets then pick_post_visual with assetId or assetIds (no need to call this first). medium (default) returns options with pickArgs; short counts only; full raw catalog. Includes editInVisualEditor URL when an active brand is set.",
     {
-      postId: z.string().describe("Post ID"),
+      postId: z.string(),
       loadExternal: z.boolean().optional().default(false).describe("Also reload external stock sources"),
-      platform: z.string().optional().describe("Limit regeneration to a specific platform"),
+      platform: z.string().optional().describe("Only regenerate for this platform"),
       detail: detailParam("medium"),
     },
     async ({ postId, loadExternal, platform, detail }) => {
@@ -165,48 +153,37 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Pick post visual ──────────────────────────────────────────────────────
   server.tool(
     "pick_post_visual",
-    [
-      "Select or attach the visual(s) for a post on a given platform.",
-      "Two ways to use this tool:",
-      "(1) Template/stock pick from generate_post_visual_options: use the chosen option's `pickArgs` VERBATIM —",
-      "for card/quote templates that means passing kind + style + variant together;",
-      "for a stock/smart photo, pass the assetId or slot from its pickArgs. Do not invent style names.",
-      "variant is a 1-based template variant index. Template picks (kind 'quote'/'card') are single-image and cannot be combined with assetIds or append.",
-      "(2) Attach your own brand-library photo(s) directly: any asset ID from list_assets can be passed as `assetId` (single) or `assetIds` (ordered list, for a multi-image post) —",
-      "it does NOT need to appear in generate_post_visual_options first. Pass `append: true` to add to the post's existing attached assets instead of replacing them (e.g. to build up a multi-image post over several calls).",
-      "Per-platform image-count caps (e.g. Threads, LinkedIn, Instagram, X, Facebook) are enforced server-side — if a cap is exceeded the API call will reject with an error naming the limit.",
-      "Includes editInVisualEditor: a direct URL to edit the post in the visual editor (when active brand is set).",
-    ].join(" "),
+    "Attach visual(s) to a post for a platform. Either (1) a pick from generate_post_visual_options: copy its pickArgs VERBATIM (card/quote templates: kind + style + variant; stock/smart photo: assetId or slot); never invent style names. Template picks are single-image, no assetIds/append. Or (2) any brand-library assets from list_assets via assetId or assetIds. Server enforces per-platform image-count caps. Returns editInVisualEditor URL when a brand is active.",
     {
-      postId: z.string().describe("Post ID"),
-      platform: z.string().describe("Target platform, e.g. 'linkedin'"),
+      postId: z.string(),
+      platform: z.string().describe("e.g. 'linkedin'"),
       kind: z
         .enum(["smart", "quote", "card", "photo", "video"])
         .optional()
         .describe(
-          "Visual kind, taken verbatim from the chosen option's pickArgs. REQUIRED when picking a card or quote template style (e.g. kind:'quote' with style:'gradient-bold'). If omitted, the server assumes 'card' and will reject quote styles."
+          "From pickArgs. Required for card/quote styles; omitted = 'card', which rejects quote styles."
         ),
-      style: z.string().optional().describe("Template style name from generate_post_visual_options"),
-      variant: z.number().int().optional().describe("Template variant index"),
+      style: z.string().optional().describe("From generate_post_visual_options"),
+      variant: z.number().int().optional().describe("1-based"),
       assetId: z
         .string()
         .optional()
         .describe(
-          "A single asset ID — from generate_post_visual_options' pickArgs (library/smart match or stock photo), OR any brand-library asset ID from list_assets. Library assets do not need to have appeared in generate_post_visual_options first."
+          "One asset, from pickArgs or list_assets."
         ),
       assetIds: z
         .array(z.string())
         .optional()
         .describe(
-          "Ordered list of brand-library asset IDs (from list_assets) to attach as a multi-image post. Not for template picks (kind 'quote'/'card'). Combine with append:true to add to existing attachments instead of replacing them."
+          "Ordered asset ids for multi-image."
         ),
       append: z
         .boolean()
         .optional()
         .describe(
-          "When true, add assetId/assetIds to the post's existing attached assets instead of replacing them. Only meaningful with assetId/assetIds, not with template picks."
+          "Add to existing attachments instead of replacing. Asset ids only."
         ),
-      slot: z.string().optional().describe("Internal template slot key (advanced)"),
+      slot: z.string().optional().describe("From pickArgs (advanced)"),
     },
     async ({ postId, platform, kind, style, variant, assetId, assetIds, append, slot }) => {
       if (!style && !assetId && !assetIds?.length && !slot) {
@@ -238,10 +215,10 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Clear post visual ─────────────────────────────────────────────────────
   server.tool(
     "clear_post_visual",
-    "Remove the selected visual from a post for a specific platform. Includes editInVisualEditor: a direct URL to edit the post in the visual editor (when active brand is set).",
+    "Remove a post's selected visual for one platform. Returns editInVisualEditor URL (when an active brand is set).",
     {
-      postId: z.string().describe("Post ID"),
-      platform: z.string().describe("Platform to clear the visual for, e.g. 'linkedin'"),
+      postId: z.string(),
+      platform: z.string().describe("e.g. 'linkedin'"),
     },
     async ({ postId, platform }) => {
       const data = await api.patch<any>(apiPath`/api/agent/v1/posts/${postId}/visuals`, {
@@ -260,9 +237,9 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── List post cards ───────────────────────────────────────────────────────
   server.tool(
     "list_post_cards",
-    "List the carousel cards attached to a post. Cards are used for LinkedIn carousel / PDF generation. Returns {index,title} by default; use detail='medium' for truncated body, 'full' for all fields.",
+    "List a post's carousel cards (LinkedIn carousel/PDF). Returns index and title; detail=medium adds truncated body, full all fields.",
     {
-      postId: z.string().describe("Post ID"),
+      postId: z.string(),
       detail: detailParam("short"),
     },
     async ({ postId, detail }) => {
@@ -280,18 +257,14 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Edit a single card ────────────────────────────────────────────────────
   server.tool(
     "edit_post_card",
-    [
-      "Edit a single carousel card on a post by its 1-based index.",
-      "Provide title and/or body to update. Set rerender=true to regenerate the visual asset.",
-      "Calls the PostKing Agent API (`GET and PATCH /api/agent/v1/posts/{postId}/cards`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/social/visuals.",
-    ].join(" "),
+    "Edit one carousel card on a post. Pass the fields to change. rerender=true regenerates the visual asset.",
     {
-      postId: z.string().describe("Post ID"),
-      cardIndex: z.number().int().min(1).describe("1-based card index (1 = first card)"),
-      title: z.string().optional().describe("Card title"),
-      body: z.string().optional().describe("Card body text"),
+      postId: z.string(),
+      cardIndex: z.number().int().min(1).describe("1-based (1 = first card)"),
+      title: z.string().optional(),
+      body: z.string().optional(),
       number: z.string().optional().describe("Card number label"),
-      rerender: z.boolean().optional().default(false).describe("Regenerate visual assets after edit"),
+      rerender: z.boolean().optional().default(false).describe("Regenerate visuals after edit"),
     },
     async ({ postId, cardIndex, title, body, number, rerender }) => {
       // Fetch existing cards first so we can do a targeted patch
@@ -331,9 +304,9 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Bulk-replace cards ────────────────────────────────────────────────────
   server.tool(
     "set_post_cards",
-    "Bulk-replace all carousel cards for a post. Provide a full array of card objects with title, body, and optional number.",
+    "Replace ALL carousel cards of a post with the given array.",
     {
-      postId: z.string().describe("Post ID"),
+      postId: z.string(),
       cards: z
         .array(
           z.object({
@@ -342,8 +315,8 @@ export function registerVisualsPostTools(server: McpServer) {
             number: z.string().optional(),
           })
         )
-        .describe("Full replacement array of card objects"),
-      rerender: z.boolean().optional().default(false).describe("Regenerate visual assets after update"),
+        .describe("Full replacement list, not a merge."),
+      rerender: z.boolean().optional().default(false).describe("Regenerate visuals after update"),
     },
     async ({ postId, cards, rerender }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}/cards`, {
@@ -359,18 +332,13 @@ export function registerVisualsPostTools(server: McpServer) {
   // ── Generate carousel PDF ─────────────────────────────────────────────────
   server.tool(
     "generate_post_carousel",
-    [
-      "Generate a carousel PDF for a LinkedIn (or other) post from the post's cards.",
-      "Returns an asset ID and download URL for the PDF.",
-      "Requires cards to be set first via set_post_cards or edit_post_card — the carousel's actual page content always comes from those rendered card assets, never from postContent.",
-      "postContent does NOT change what appears in the carousel. It's only a fallback used to build a readable output filename when title is omitted: the first ~5 words become a slugified filename (e.g. \"my-launch-post-is-here.pdf\"). Pass title when you want control over the filename; postContent is a same-value convenience (e.g. the post's own content) for callers that don't have a title handy.",
-    ].join(" "),
+    "Generate a carousel PDF from a post's cards. Set cards first with set_post_cards or edit_post_card; pages come only from the rendered cards. Returns asset ID and PDF download URL.",
     {
-      postId: z.string().describe("Post ID"),
-      style: z.string().optional().describe("Card template style name"),
-      variant: z.number().int().optional().describe("Template variant index"),
-      title: z.string().optional().describe("Carousel title override — used to build the output filename. Takes priority over postContent."),
-      postContent: z.string().optional().describe("Fallback source for the output filename when title is omitted (e.g. pass the post's content). Purely cosmetic — has no effect on the carousel's pages, which always come from the post's rendered cards."),
+      postId: z.string(),
+      style: z.string().optional().describe("Card template style name."),
+      variant: z.number().int().optional().describe("Template variant index."),
+      title: z.string().optional().describe("Used for the output filename."),
+      postContent: z.string().optional().describe("Filename fallback when title is omitted (first ~5 words). Does not change carousel pages."),
     },
     async ({ postId, style, variant, title, postContent }) => {
       const body: Record<string, unknown> = {};

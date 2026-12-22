@@ -2,7 +2,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { config } from "../config.js";
-import { etaFor } from "../etas.js";
 import { requireBrandId } from "../state.js";
 import { detailParam } from "../detail.js";
 import {
@@ -30,13 +29,7 @@ export function registerRedditTools(server: McpServer) {
   // ── Get saved subreddit pool ──────────────────────────────────────────────
   server.tool(
     "reddit_get_pool",
-    [
-      "Returns the brand's pool of relevant subreddits — THIS IS the brand-level subreddit match (each scored).",
-      "Use it to answer 'which/what/top N subreddits should my brand post in?' — NO content needed; pass `top` for a top-N list. Rows keep the order the API returns (subs that allow promotion first, then by brand fit); the tool does not re-sort.",
-      "Each row: brand_fit (0-10, how well the community's readers match the brand), subscribers, activity (status + 'last post N days ago'), tiny (under 500 members), promo_policy and promo_label (e.g. 'Megathread only', 'No promotion'; null = promotion allowed), plus warnings. Subs under 500 members or with no post in 30 days are flagged — and skipped by reddit_suggest.",
-      "(reddit_suggest is a different, content-specific step.)",
-      "Reddit is a repurpose-to-Reddit workflow, NOT a scheduled publishing medium.",
-    ].join(" "),
+    "The brand's scored pool of relevant subreddits. Use for 'which / top N subreddits should my brand post in?'; no content needed. For content-specific picks use reddit_suggest. Order: subs allowing promotion first, then brand fit. Per row: brand_fit (0-10), subscribers, activity, tiny (<500 members), promo_policy / promo_label (e.g. 'Megathread only'; null = promotion allowed), warnings. Tiny subs or no post in 30 days are flagged and skipped by reddit_suggest. Reddit is repurpose-only, not a scheduled publishing medium.",
     {
       top: z
         .number()
@@ -44,7 +37,7 @@ export function registerRedditTools(server: McpServer) {
         .min(1)
         .max(100)
         .optional()
-        .describe("Return only the first N rows, in the order the API returns them (best brand fit first within each promotion tier)"),
+        .describe("Return only the first N rows of that order."),
       brandId: brandOpt,
     },
     async ({ top, brandId }) => {
@@ -88,12 +81,7 @@ export function registerRedditTools(server: McpServer) {
   // ── Generate subreddit pool (async) ───────────────────────────────────────
   server.tool(
     "reddit_generate_pool",
-    [
-      "Kick off async generation of a subreddit pool for the brand — finds relevant subreddits by crawling Reddit.",
-      `Typically takes ${etaFor("brand_reddit_pool_generate")}.`,
-      "Returns { operationId, status }. Poll get_job with the operationId until state=completed, then call reddit_get_pool to see results.",
-      "Reddit is a repurpose-to-Reddit workflow, NOT a scheduled publishing medium.",
-    ].join(" "),
+    "Generate the brand's pool of relevant subreddits by crawling Reddit. Async (~1-3 min): returns operationId; poll get_job until state=completed, then reddit_get_pool. Reddit is for repurposing content, not a scheduled publishing medium.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
@@ -120,22 +108,14 @@ export function registerRedditTools(server: McpServer) {
   // ── Suggest subreddits for content (sync, 0 credits) ──────────────────────
   server.tool(
     "reddit_suggest",
-    [
-      "Given a brand's content (a blog post by id, or pasted title+text), return up to 8 best-fit subreddits from the brand's pool, each with 2-3 distinct posting angles (angle type + tailored title + framing hook), plus promotion mode, buyer intent, match score, and the key rule to watch. Use an angle's title/hook to then draft a native post via reddit_rewrite.",
-      "Subs that allow promotion come first, then restricted ones (no promotion, megathread only), each labelled via promo_label with the quoted rule in `restrictions`; each group is ordered by score. Each row also shows activity ('last post N days ago') and past_removals (this brand's posts removed there). Subs under 500 members or with no post in 30 days are left out — the response reports how many.",
-      "Pass `founderContext` (real first-person facts: founder story, numbers) ONLY if the user actually gave them; without it, angles use customer or observation framing, never a made-up first-person story.",
-      "short {subreddit,match_score,promo_label,activity,angle} (angle = first angle only); medium adds reason,rule_to_watch,restrictions,past_removals,angles (all angles); full = raw.",
-      "Synchronous, 0 credits.",
-      "Requires the brand pool to exist — call reddit_generate_pool first if it doesn't.",
-      "Flow step 2 of 4: pool → SUGGEST → rewrite → list_posts.",
-    ].join(" "),
+    "Best-fit subreddits (up to 8) from the brand's pool for a blog article (postId) or title+content, each with posting angles (title, hook); draft with reddit_rewrite. Promotion-allowed subs listed first, then restricted (promo_label, restrictions). Small (<500) or inactive subs are left out. Requires a pool (reddit_generate_pool first). Synchronous, 0 credits. short = first angle only; medium = all angles, rules, past_removals.",
     {
-      postId: z.string().optional().describe("BlogArticle ID to suggest for (use this OR title+content)"),
-      title: z.string().optional().describe("Content title (required when not passing postId)"),
-      content: z.string().optional().describe("Content body (optional; used with title when not passing postId)"),
-      founderContext: z.string().max(2000).optional().describe("Real first-person facts (founder story, numbers). Only pass what the user supplied; never invent."),
-      allowLinks: z.boolean().optional().describe("true = only suggest subreddits whose rules permit links. Default false (no filtering)."),
-      allowMentions: z.boolean().optional().describe("true = only suggest subreddits that permit at least a brand mention. Default false (no filtering)."),
+      postId: z.string().optional().describe("Blog article id (or use title+content)."),
+      title: z.string().optional().describe("Required without postId."),
+      content: z.string().optional().describe("Optional body, with title."),
+      founderContext: z.string().max(2000).optional().describe("Real first-person facts the user supplied; never invent."),
+      allowLinks: z.boolean().optional().describe("true = only subs permitting links. Default false."),
+      allowMentions: z.boolean().optional().describe("true = only subs permitting a brand mention. Default false."),
       detail: detailParam("medium"),
       brandId: brandOpt,
     },
@@ -172,30 +152,20 @@ export function registerRedditTools(server: McpServer) {
   // ── Rewrite content for a subreddit (async) ───────────────────────────────
   server.tool(
     "reddit_rewrite",
-    [
-      "Async. Rewrite a blog article (or raw content) into a Reddit-native post for one subreddit (`subreddit`) or several at once (`subreddits`) — multiple subreddits fan out to N drafts, one per subreddit.",
-      "Typically takes ~30–90 sec per variation.",
-      "Every subreddit in the batch is auto-added to the brand's pool at rewrite time — before any draft is reviewed — so use reddit_remove_from_pool to prune subs the user decides against. Billing stays 10 credits per draft: N subreddits = N×10 credits.",
-      "Every draft is checked against the subreddit's stated rules and promotion policy, then saved with a check: passed (saved approved), needs_review or blocked (saved NOT approved, status 'created'). needs_review and blocked drafts must NOT be posted as they are — blocked ones list the rule and the quoted words that break it. The result shows counts { passed, needsReview, blocked } and each draft's check.",
-      "Approving a needs_review or blocked draft (approve_post) returns CHECK_OVERRIDE_REQUIRED; never retry with override=true unless the user explicitly says to approve it anyway.",
-      "Pass `founderContext` only with real first-person facts the user gave; otherwise the post is written as an observation, how-to or question.",
-      "Returns quickly — if generation finishes within a short grace window, the finished Reddit post is returned inline; otherwise it returns a postId and a 'still in progress' status. Poll get_post with that postId until operationStatus is COMPLETED. Do NOT call reddit_rewrite again for the same request while it's pending.",
-      "The subreddit does NOT need to be in the brand's pool — if it isn't, the rewrite still proceeds using general Reddit best-practices, and the result includes a `subredditNotice` string flagging that this subreddit hasn't been onboarded yet.",
-      "Flow step 3 of 4: pool → suggest → REWRITE → list_posts.",
-    ].join(" "),
+    "Rewrite a blog article or raw content into Reddit-native posts for one or more subreddits (one draft each). 10 credits per draft. Each target sub is auto-added to the brand's pool immediately (prune with reddit_remove_from_pool); a sub not in the pool still works and returns subredditNotice. Each draft is checked against sub rules: passed (saved approved), needs_review or blocked (not approved, status 'created'; do NOT post as is). approve_post on those returns CHECK_OVERRIDE_REQUIRED; never use override=true unless the user explicitly says so. ~30-90s per variation; returns inline if fast, else postId: poll get_post until operationStatus COMPLETED, don't call again while pending.",
     {
-      subreddit: z.string().optional().describe("Single target subreddit name (legacy one-element alias; e.g. 'entrepreneur'). Pass this OR `subreddits`."),
-      subreddits: z.array(z.string().min(1)).min(1).optional().describe("Target subreddit names — fans out to one draft per subreddit (e.g. from reddit_discover_subreddits picks). Pass this OR `subreddit`."),
-      voiceId: z.string().optional().describe("Voice profile ID (use list_voices to get IDs; pass 'none' for no voice)"),
-      sourcePostId: z.string().optional().describe("BlogArticle ID to rewrite (use this OR sourceContent)"),
-      sourceContent: z.string().optional().describe("Raw content body to rewrite (use this OR sourcePostId)"),
-      sourceTitle: z.string().optional().describe("Title of the source content (used with sourceContent)"),
-      angle: z.string().optional().describe("Angle/framing for the post, e.g. 'educational', 'story' (default: 'educational')"),
-      length: z.enum(["short", "medium", "long"]).optional().describe("Target post length"),
-      variations: z.number().int().min(1).max(3).optional().describe("Number of variations to generate (default 1, max 3)"),
-      founderContext: z.string().max(4000).optional().describe("Real first-person facts to draw on (founder story, numbers, a case study). Without it the post is written as an observation, how-to or question, never a first-person story."),
-      allowLinks: z.boolean().optional().describe("Set false to keep links out of the drafts (applied on top of each subreddit's own rules). Default true."),
-      allowMentions: z.boolean().optional().describe("Set false to keep brand mentions out of the drafts (applied on top of each subreddit's own rules). Default true."),
+      subreddit: z.string().optional().describe("One subreddit, e.g. 'entrepreneur'. Pass this OR subreddits."),
+      subreddits: z.array(z.string().min(1)).min(1).optional().describe("Several subreddits. Pass this OR subreddit."),
+      voiceId: z.string().optional().describe("Voice id from list_voices, or 'none'"),
+      sourcePostId: z.string().optional().describe("Blog article id. Use this OR sourceContent."),
+      sourceContent: z.string().optional().describe("Raw content. Use this OR sourcePostId."),
+      sourceTitle: z.string().optional().describe("Title, with sourceContent"),
+      angle: z.string().optional().describe("e.g. 'educational' (default), 'story'"),
+      length: z.enum(["short", "medium", "long"]).optional(),
+      variations: z.number().int().min(1).max(3).optional().describe("Default 1"),
+      founderContext: z.string().max(4000).optional().describe("Only real first-person facts the user gave. Without it, no first-person story."),
+      allowLinks: z.boolean().optional().describe("false = no links (on top of sub rules). Default true."),
+      allowMentions: z.boolean().optional().describe("false = no brand mentions (on top of sub rules). Default true."),
       brandId: brandOpt,
     },
     async ({ subreddit, subreddits, voiceId, sourcePostId, sourceContent, sourceTitle, angle, length, variations, founderContext, allowLinks, allowMentions, brandId }) => {
@@ -281,18 +251,10 @@ export function registerRedditTools(server: McpServer) {
   // ── List saved reddit posts ───────────────────────────────────────────────
   server.tool(
     "reddit_list_posts",
-    [
-      "List saved Reddit posts (outputs of reddit_rewrite). Cursor-paginated.",
-      "Returns { posts: [{ id, platform, content, outputData, sessionId, voiceId, createdAt, metrics }], nextCursor }.",
-      "outputData contains: redditTitle, body, notes, wordCount, angle, length, subreddit, variationIndex, check.",
-      "Each post also has `assets` (media attached to the draft: [{ id, url, name, format }]) and `postKind` (text | image | gallery | video). Change them with reddit_set_post_media.",
-      "Each post has `status` and a `check` summary: state passed (approved, ready) | needs_review | blocked | unchecked, with rule_breaks (rule + quoted words) or issues explaining why, and `ready_to_post`. needs_review and blocked drafts are NOT approved — do not post them as they are.",
-      "Each post also has `metrics` once it has been published and synced from Reddit: { views (Reddit's approximate count, null if Reddit showed none), viewsText, upvotes (net score), upvoteRatio, comments, opReplies (our replies in the thread), subreddit, permalink, postedAt, status live|removed|hidden|deleted, lastSyncedAt }. metrics null = not published/synced yet (not zero). For rollups and trends use reddit_performance.",
-      "Flow step 4 of 4: pool → suggest → rewrite → LIST_POSTS.",
-    ].join(" "),
+    "List saved Reddit drafts (from reddit_rewrite), cursor-paginated. Each has id, content, outputData (redditTitle, body, subreddit, etc.), assets and postKind (change with reddit_set_post_media), status and check. Only check state passed is approved: do not post needs_review, blocked or unchecked drafts as they are; rule_breaks/issues say why. metrics (views, upvotes, comments, status live|removed|hidden|deleted) is null until published and synced, not zero. For rollups and trends use reddit_performance.",
     {
-      cursor: z.string().optional().describe("Pagination cursor from a previous page"),
-      limit: z.number().int().min(1).max(50).optional().describe("Page size (default 20, max 50)"),
+      cursor: z.string().optional().describe("From the previous page"),
+      limit: z.number().int().min(1).max(50).optional().describe("Default 20."),
       brandId: brandOpt,
     },
     async ({ cursor, limit, brandId }) => {
@@ -309,17 +271,12 @@ export function registerRedditTools(server: McpServer) {
   // ── Edit the text of a saved reddit draft ─────────────────────────────────
   server.tool(
     "reddit_edit_draft",
-    [
-      "Change the title, body and/or first comment of a saved Reddit draft (a post from reddit_rewrite / reddit_list_posts). Use this to change a Reddit post's title.",
-      "Send only the fields you want to change; each one replaces the current text in full, and everything else on the draft is kept. Free.",
-      "The draft is re-checked against the subreddit's rules. Returns { title, body, firstComment?, check, notes, status }: check.status is passed | needs_review | blocked, and check.ruleBreaks says which rule the new text breaks. Tell the user if it is not passed.",
-      "Edits the saved draft only; it cannot change a post that is already live on Reddit (Reddit does not allow title edits).",
-    ].join(" "),
+    "Edit title, body and/or first comment of a saved Reddit draft (from reddit_rewrite / reddit_list_posts). Each field sent replaces that text in full; others are kept. Free. Re-checked against subreddit rules: check.status passed|needs_review|blocked, check.ruleBreaks names the broken rule. Tell the user if not passed. Cannot change a post already live on Reddit.",
     {
-      postId: z.string().describe("Saved Reddit draft id (from reddit_list_posts)"),
-      title: z.string().min(1).max(300).optional().describe("New title, up to 300 characters"),
+      postId: z.string().describe("Draft id from reddit_list_posts"),
+      title: z.string().min(1).max(300).optional(),
       body: z.string().min(1).max(40000).optional().describe("Full new body"),
-      firstComment: z.string().max(10000).optional().describe("New first comment"),
+      firstComment: z.string().max(10000).optional(),
       brandId: brandOpt,
     },
     async ({ postId, title, body, firstComment, brandId }) => {
@@ -335,15 +292,10 @@ export function registerRedditTools(server: McpServer) {
   // ── Set the media on a saved reddit draft ─────────────────────────────────
   server.tool(
     "reddit_set_post_media",
-    [
-      "Attach image, gallery or video media from the brand's asset library to a saved Reddit draft (a post from reddit_rewrite / reddit_list_posts). Replaces whatever media the draft had; pass an empty assetIds to clear it back to a text post.",
-      "The post kind follows the files: 1 image = image post, 2-20 images = gallery, exactly 1 video = video post. Images are jpg/png/gif/webp, video is mp4/mov; images and video can't be mixed. Get asset ids from list_assets, or upload first with upload_asset / import_asset_from_url.",
-      "Returns { postKind, assets, warning }. warning is set when the subreddit is known not to allow that kind of post (e.g. \"r/x doesn't allow video posts.\"); the media is still saved, so tell the user and consider another sub or kind.",
-      "Nothing is posted to Reddit. The user sends the draft from the dashboard with the PostKing browser extension, which attaches the files on Reddit's submit page; the extension falls back to filling only the title if Reddit's page won't take the upload.",
-    ].join(" "),
+    "Attach media from the brand's asset library to a saved Reddit draft, replacing existing media. 1 image = image post, 2-20 images = gallery, exactly 1 video = video post. jpg/png/gif/webp or mp4/mov; no mixing images and video. Returns { postKind, assets, warning }. warning = the subreddit is known not to allow this kind (media is still saved): tell the user and consider another sub or kind. Nothing is posted to Reddit; the user sends the draft from the dashboard with the PostKing browser extension (if Reddit rejects the upload, only the title is filled).",
     {
-      postId: z.string().describe("Saved Reddit draft id (from reddit_list_posts)"),
-      assetIds: z.array(z.string().min(1)).max(20).describe("Asset ids in display order. [] clears the media."),
+      postId: z.string().describe("Reddit draft id from reddit_list_posts or reddit_rewrite."),
+      assetIds: z.array(z.string().min(1)).max(20).describe("In display order, from list_assets (or upload_asset / import_asset_from_url first). [] clears media, back to text post."),
       brandId: brandOpt,
     },
     async ({ postId, assetIds, brandId }) => {
@@ -356,30 +308,23 @@ export function registerRedditTools(server: McpServer) {
   // ── Discover subreddits by user-directed search (sync, 15 credits) ────────
   server.tool(
     "reddit_discover_subreddits",
-    [
-      "Search Reddit for subreddits in any direction the user chooses — this is how you find communities BEYOND the brand-signal pool (reddit_generate_pool only uses brand signals; this takes explicit queries).",
-      "Pass 1-8 search queries. Returns a ranked list sorted by subscribers desc, each row flagged already_in_pool (already in THIS brand's pool) and already_cached (already known to the platform), with found_via listing which queries surfaced it. Non-public subreddits are always excluded. Adult (NSFW) communities are included only for brands marked Adult (NSFW).",
-      "A good `context` string is what disambiguates ambiguous queries — e.g. 'hermes' the AI-agent framework vs the fashion brand vs parcel delivery. Describe what the brand actually wants and what to exclude. `minSubs` (minimum member count) defaults to 500; communities under 500 members are not worth a post. Each row shows activity ('last post N days ago') and `tiny`; say plainly when a sub is under 500 members or inactive (no post in 30 days).",
-      "Costs 15 credits per call, flat, regardless of cache state (the relevance filter always runs fresh against your context).",
-      "short {display_name,subscribers,already_in_pool,activity,tiny}; medium adds title, truncated public_description, found_via, already_cached; full = raw.",
-      "Flow: DISCOVER → user picks → either reddit_add_to_pool with the chosen names, or go straight to reddit_rewrite for the chosen subreddit(s) — rewriting for a subreddit auto-adds it to the pool. Prune any time with reddit_remove_from_pool.",
-    ].join(" "),
+    "Search Reddit for subreddits by your own queries, beyond the brand-signal pool (reddit_generate_pool). Sorted by subscribers, flags already_in_pool. NSFW only for brands marked Adult. Tell the user when a sub is under 500 members or inactive (no post in 30 days). Costs 15 credits per call, even if cached. Next: reddit_add_to_pool with chosen names, or reddit_rewrite (auto-adds). Remove with reddit_remove_from_pool.",
     {
       queries: z
         .array(z.string().min(1))
         .min(1)
         .max(8)
-        .describe("1-8 search queries, e.g. ['ai agents', 'mcp', 'llm tools']. Each is searched against Reddit's subreddit index."),
+        .describe("1-8 queries, e.g. ['ai agents','mcp']."),
       context: z
         .string()
         .optional()
-        .describe("Free-text disambiguation: what the brand wants and what to exclude (e.g. 'Hermes the AI agent framework — NOT the fashion brand, NOT parcel delivery'). Strongly recommended for ambiguous queries."),
+        .describe("What the brand wants and excludes, e.g. 'Hermes the AI agent framework, not the fashion brand'. Recommended for ambiguous queries."),
       minSubs: z
         .number()
         .int()
         .min(0)
         .optional()
-        .describe("Minimum member count. Default 500."),
+        .describe("Default 500."),
       detail: detailParam("medium"),
       brandId: brandOpt,
     },
@@ -417,20 +362,13 @@ export function registerRedditTools(server: McpServer) {
   // ── Add subreddits to the brand pool (sync, 0 credits) ────────────────────
   server.tool(
     "reddit_add_to_pool",
-    [
-      "Add subreddits to the brand's pool by name (1-25 per call). Free — 0 credits.",
-      "Each name is resolved live from Reddit (about + rules) and merged into the brand's pool; already-present names are updated in place.",
-      "PARTIAL SUCCESS IS NORMAL: names that can't resolve come back in failed: [{ name, reason, retryable }] while the rest still commit. A non-empty failed list is NOT an error — report which names were added and which failed, and quote the reason.",
-      "`retryable: true` means the LOOKUP failed (Reddit throttled us, proxy hiccup) — the subreddit is probably fine, so retry the call rather than telling the user it doesn't exist. `retryable: false` means the subreddit itself can't be added (nonexistent/banned/private).",
-      "Each added row shows brand_fit (0-10), activity ('last post N days ago') and tiny. A sub under 500 members or with no post in 30 days is still added — check `warnings` and tell the user plainly.",
-      "Typical source: names the user picked from reddit_discover_subreddits results. Not required before reddit_rewrite — rewriting for an off-pool subreddit auto-adds it to the pool.",
-    ].join(" "),
+    "Add subreddits to the brand's pool by name. Free. Each is looked up live on Reddit (about + rules); existing names are updated. Partial success is normal: failures come back in failed [{name, reason, retryable}] while the rest commit. Report added and failed names with the reason. retryable true: the lookup failed (throttle/proxy), so retry, don't say the sub doesn't exist. false: it can't be added (nonexistent/banned/private). Subs under 500 members or with no post in 30 days are still added; check warnings and tell the user. Names typically come from reddit_discover_subreddits. Not needed before reddit_rewrite, which auto-adds off-pool subs.",
     {
       names: z
         .array(z.string().min(1))
         .min(1)
         .max(25)
-        .describe("Subreddit display names to add, e.g. ['hermesagent', 'AI_Agents'] (no 'r/' prefix needed; case-insensitive)"),
+        .describe("e.g. ['hermesagent','AI_Agents']; no r/ prefix, case-insensitive"),
       brandId: brandOpt,
     },
     async ({ names, brandId }) => {
@@ -443,18 +381,13 @@ export function registerRedditTools(server: McpServer) {
   // ── Remove subreddits from the brand pool (sync, 0 credits) ───────────────
   server.tool(
     "reddit_remove_from_pool",
-    [
-      "Remove subreddits from the brand's pool by name (1-50 per call, case-insensitive). Free — 0 credits.",
-      "Brand-scoped un-subscribe ONLY — it never touches the platform's global subreddit cache, so re-adding later is cheap.",
-      "Names not present in the pool come back in notFound: string[] — that is still success, not an error; the rest are removed.",
-      "Use it to prune after a reddit_rewrite fan-out auto-added subreddits the user no longer wants, or any time the pool needs curating.",
-    ].join(" "),
+    "Remove subreddits from the brand's pool (e.g. after reddit_rewrite auto-added unwanted ones). Free. Only unsubscribes this brand; can be re-added. Names not in the pool return in notFound and are not an error.",
     {
       names: z
         .array(z.string().min(1))
         .min(1)
         .max(50)
-        .describe("Subreddit display names to remove, e.g. ['hermesagent'] (no 'r/' prefix needed; case-insensitive)"),
+        .describe("Case-insensitive, no 'r/' needed, e.g. ['hermesagent']"),
       brandId: brandOpt,
     },
     async ({ names, brandId }) => {

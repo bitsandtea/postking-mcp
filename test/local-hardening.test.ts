@@ -87,12 +87,12 @@ test("a server started from the home folder does not make the whole home folder 
 test("saveToken writes the directory 0700 and the file 0600, fixing older loose modes", () => {
   const base = mkdtempSync(join(tmpdir(), "pk-cred-"));
   const dir = join(base, ".postking");
-  saveToken("t1", dir);
+  saveToken("t1", "https://try.postking.app", dir);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(join(dir, "credentials.json")).mode & 0o777, 0o600);
   chmodSync(dir, 0o755);
   chmodSync(join(dir, "credentials.json"), 0o644);
-  saveToken("t2", dir);
+  saveToken("t2", "https://try.postking.app", dir);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(join(dir, "credentials.json")).mode & 0o777, 0o600);
 });

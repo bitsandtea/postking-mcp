@@ -130,14 +130,14 @@ export function registerVisualTools(server: McpServer) {
   // ── List assets ───────────────────────────────────────────────────────────
   server.tool(
     "list_assets",
-    "List assets in the brand's visual library. Filter by type (IMAGE|DOCUMENT|VIDEO|LINK|LOTTIE) or multiple types, tags, or search text. Supports detail param: short=id+type+name, medium=key fields, full=raw.",
+    "List assets in the brand's visual library.",
     {
-      type: z.enum(["IMAGE", "DOCUMENT", "VIDEO", "LINK", "LOTTIE"]).optional().describe("Asset type filter: IMAGE | DOCUMENT | VIDEO | LINK | LOTTIE"),
-      types: z.string().optional().describe("Comma-separated list of types to filter by, e.g. 'IMAGE,VIDEO'. Use instead of type for a multi-type filter."),
-      tags: z.string().optional().describe("Comma-separated tags to filter by"),
-      search: z.string().optional().describe("Full-text search within asset name/description"),
+      type: z.enum(["IMAGE", "DOCUMENT", "VIDEO", "LINK", "LOTTIE"]).optional(),
+      types: z.string().optional().describe("Comma-separated, e.g. 'IMAGE,VIDEO'; use instead of type. Values as in type."),
+      tags: z.string().optional().describe("Comma-separated"),
+      search: z.string().optional().describe("Searches name/description"),
       limit: z.number().int().min(1).max(200).optional().default(50),
-      offset: z.number().int().min(0).optional().describe("Number of assets to skip, for pagination beyond limit"),
+      offset: z.number().int().min(0).optional().describe("Items to skip"),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -161,9 +161,9 @@ export function registerVisualTools(server: McpServer) {
   // ── View asset ────────────────────────────────────────────────────────────
   server.tool(
     "view_asset",
-    "View details of a single asset by ID. Supports detail param: short=id+type+name, medium=key fields, full=raw.",
+    "View one asset's details.",
     {
-      assetId: z.string().describe("Asset ID from list_assets"),
+      assetId: z.string().describe("From list_assets"),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -188,21 +188,13 @@ export function registerVisualTools(server: McpServer) {
       "This hosted server cannot read files from your computer. For anything but small images use the chunked flow: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
       "Images and other files must be 10MB or smaller; documents (pdf, doc, docx, txt) up to 50MB via the chunked flow.",
       "Returns the new asset ID and URL.",
-    ].join(" ") : [
-      "Upload an asset to the brand library from a local file path or base64-encoded content.",
-      "Prefer filePath for local files: the server reads and base64-encodes the file itself, avoiding truncation of large base64 strings over the tool_call boundary.",
-      "fileBase64 is still supported for remote/inline use where no local path is available.",
-      "For large files over the remote/HTTP transport, a single fileBase64 string can get truncated crossing the LLM→tool_call boundary — use the chunked flow instead: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
-      "Provide exactly one of filePath or fileBase64.",
-      "Videos (mp4, webm, mov, avi, m4v; up to 500MB) and documents (pdf, doc, docx, txt; up to 50MB) are uploaded directly to storage via a presigned URL, so use filePath for them — they are too big for fileBase64/chunked transfer over the LLM boundary. Images and other files are sent as base64 and must be 10MB or smaller (larger ones are rejected locally).",
-      "Returns the new asset ID and URL.",
-    ].join(" "),
+    ].join(" ") : "Upload an asset to the brand library. Pass exactly one of filePath (preferred; required for video/documents) or fileBase64. Videos (mp4, webm, mov, avi, m4v; max 500MB) and documents (pdf, doc, docx, txt; max 50MB) need filePath. Images and other files max 10MB. If there is no local path and base64 is large and may truncate (remote transport), use upload_asset_begin, upload_asset_chunk, upload_asset_finish. Returns asset ID and URL.",
     {
-      ...(hosted ? {} : { filePath: z.string().optional().describe("Absolute path to a local file to upload. Preferred over fileBase64 for local files.") }),
-      fileBase64: z.string().optional().describe("Base64-encoded file content. Use filePath instead when the file is local."),
-      fileName: z.string().optional().describe("Original file name including extension, e.g. 'logo.png'. Derived from filePath if omitted."),
-      mimeType: z.string().optional().describe("MIME type of the file, e.g. 'image/png'"),
-      name: z.string().optional().describe("Display name for the asset"),
+      ...(hosted ? {} : { filePath: z.string().optional().describe("Absolute local path.") }),
+      fileBase64: z.string().optional().describe("Base64 content, when no local path."),
+      fileName: z.string().optional().describe("With extension. Derived from filePath if omitted."),
+      mimeType: z.string().optional().describe("e.g. image/png"),
+      name: z.string().optional().describe("Display name"),
       description: z.string().optional(),
       tags: z.array(z.string()).optional().describe("Tags to apply, e.g. ['logo', 'brand']"),
       brandId: brandOpt,
@@ -310,20 +302,15 @@ export function registerVisualTools(server: McpServer) {
   // ── Upload asset — chunked flow (begin) ────────────────────────────────────
   server.tool(
     "upload_asset_begin",
-    [
-      "Start a chunked asset upload. Use this instead of upload_asset's fileBase64 param for large files over the remote/HTTP transport, where a single large base64 string can get truncated crossing the LLM→tool_call boundary.",
-      "Flow: upload_asset_begin (once) → upload_asset_chunk (once per chunk, in order) → upload_asset_finish (once).",
-      "Returns an uploadId that expires after 10 minutes of inactivity.",
-      "Limits: images/other files 10MB; documents (pdf, doc, docx, txt) up to ~50MB are forwarded directly to storage at finish. Videos (up to 500MB) are too large to chunk — use upload_asset with filePath instead.",
-    ].join(" "),
+    "Start a chunked upload, for large files over remote/HTTP where a big fileBase64 in upload_asset can be truncated. Then call upload_asset_chunk per chunk in order, then upload_asset_finish. uploadId expires after 10 min idle. Limits: 10MB; documents (pdf, doc, docx, txt) about 50MB. Videos (up to 500MB) can't be chunked: use upload_asset with filePath.",
     {
-      fileName: z.string().max(300).describe("Original file name including extension, e.g. 'logo.png'."),
-      fileSize: z.number().optional().describe("Raw decoded byte length of the original file. Recommended — enables truncation/corruption detection at finish time."),
-      sha256: z.string().optional().describe("Sha256 hex digest of the original file's decoded bytes. Recommended — enables end-to-end integrity verification at finish time."),
-      mimeType: z.string().optional().describe("MIME type of the file, e.g. 'image/png'"),
-      name: z.string().max(300).optional().describe("Display name for the asset"),
+      fileName: z.string().max(300).describe("With extension, e.g. logo.png."),
+      fileSize: z.number().optional().describe("Decoded byte length. Recommended, detects truncation."),
+      sha256: z.string().optional().describe("Hex digest of the decoded bytes. Recommended, verifies integrity."),
+      mimeType: z.string().optional().describe("e.g. image/png"),
+      name: z.string().max(300).optional().describe("Display name"),
       description: z.string().max(4000).optional(),
-      tags: z.array(z.string().max(100)).max(50).optional().describe("Tags to apply, e.g. ['logo', 'brand']"),
+      tags: z.array(z.string().max(100)).max(50).optional(),
       brandId: brandOpt,
     },
     async ({ fileName, fileSize, sha256, mimeType, name, description, tags, brandId }) => {
@@ -361,11 +348,11 @@ export function registerVisualTools(server: McpServer) {
   // ── Upload asset — chunked flow (chunk) ─────────────────────────────────────
   server.tool(
     "upload_asset_chunk",
-    "Send one chunk of a base64-encoded file previously started with upload_asset_begin. Chunks must be sent in order, index starting at 0, with no gaps.",
+    "Send one base64 chunk of a file started with upload_asset_begin. Send in order from index 0, no gaps.",
     {
-      uploadId: z.string().describe("Upload ID returned by upload_asset_begin"),
-      index: z.number().int().min(0).describe("0-based, contiguous chunk index"),
-      fileBase64Chunk: z.string().describe("A slice of the full base64 string for this chunk"),
+      uploadId: z.string().describe("From upload_asset_begin"),
+      index: z.number().int().min(0),
+      fileBase64Chunk: z.string().describe("Slice of the file's full base64 string"),
     },
     async ({ uploadId, index, fileBase64Chunk }) => {
       const entry = uploads.get(uploadId, uploadOwner());
@@ -389,8 +376,8 @@ export function registerVisualTools(server: McpServer) {
   // ── Upload asset — chunked flow (finish) ────────────────────────────────────
   server.tool(
     "upload_asset_finish",
-    "Finalize a chunked asset upload: reassembles the buffered chunks, verifies integrity, and uploads the asset to the brand library. Returns the new asset ID and URL.",
-    { uploadId: z.string().describe("Upload ID returned by upload_asset_begin") },
+    "Finish a chunked upload: verifies integrity and adds the asset to the brand library. Returns asset ID and URL.",
+    { uploadId: z.string().describe("From upload_asset_begin.") },
     async ({ uploadId }) => {
       const entry = uploads.get(uploadId, uploadOwner());
       if (!entry) return unknownUpload(uploadId);
@@ -520,15 +507,15 @@ export function registerVisualTools(server: McpServer) {
   // ── Import asset from URL ─────────────────────────────────────────────────
   server.tool(
     "import_asset_from_url",
-    "Import an asset into the brand library from a public URL. The server fetches and stores the file. Set assetType (e.g. 'google-image') when importing a result surfaced by search_web_images — it is recorded as a tag on the asset to preserve provenance. Videos (type VIDEO) are accepted and can be assigned to spotlight page media slots (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media) via assign_asset_to_slot. The PostKing server downloads the file from the URL you pass (any public http/https address). Calls the PostKing Agent API (`POST /api/agent/v1/brands/{brandId}/assets`); API reference: https://try.postking.app/api/agent/v1/openapi.json, docs: https://docs.postking.app/social/visuals.",
+    "Import an image, video or PDF from a public URL into the brand library. Videos can be put in spotlight media slots with assign_asset_to_slot (feature.hero, feature.row.{stp_id}.media, guide.hero, guide.step.{stp_id}.media, usecase.hero, usecase.row.{stp_id}.media).",
     {
-      url: z.string().url().describe("Publicly accessible URL of the image/video/PDF to import"),
-      name: z.string().optional().describe("Display name for the asset"),
-      description: z.string().optional().describe("Description for the imported asset"),
+      url: z.string().url().describe("Public file URL"),
+      name: z.string().optional().describe("Display name"),
+      description: z.string().optional(),
       tags: z.array(z.string()).optional(),
-      type: z.enum(["IMAGE", "VIDEO", "DOCUMENT", "LINK", "LOTTIE"]).optional().describe("Explicit asset type override. If omitted, the server derives it from the downloaded file's content-type."),
-      thumbnailUrl: z.string().url().optional().describe("Custom thumbnail URL override for the imported asset"),
-      assetType: z.string().optional().describe("Optional source-provenance for the imported asset, e.g. 'google-image' when importing a search_web_images result. Recorded as a tag (not a separate field)."),
+      type: z.enum(["IMAGE", "VIDEO", "DOCUMENT", "LINK", "LOTTIE"]).optional().describe("Defaults from the file's content-type."),
+      thumbnailUrl: z.string().url().optional().describe("Custom thumbnail"),
+      assetType: z.string().optional().describe("Source tag, e.g. 'google-image' for a search_web_images result."),
       brandId: brandOpt,
     },
     async ({ url, name, description, tags, type, thumbnailUrl, assetType, brandId }) => {
@@ -550,9 +537,9 @@ export function registerVisualTools(server: McpServer) {
   // ── Import assets from URL list ────────────────────────────────────────────
   server.tool(
     "import_assets_csv",
-    "Batch-import up to 50 assets by providing an array of public URLs. All are added to the brand library. Supports detail param for the returned asset list.",
+    "Batch-import assets into the brand library from public URLs (an array, not a CSV file).",
     {
-      urls: z.array(z.string().url()).min(1).max(50).describe("Array of public URLs to import"),
+      urls: z.array(z.string().url()).min(1).max(50).describe("Public asset URLs"),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -592,11 +579,11 @@ export function registerVisualTools(server: McpServer) {
   // acting; no special handling is added.
   server.tool(
     "tag_asset",
-    "Add or remove tags on an asset. Provide addTags and/or removeTags as arrays.",
+    "Add and/or remove tags on an asset.",
     {
-      assetId: z.string().describe("Asset ID"),
-      addTags: z.array(z.string()).optional().describe("Tags to add"),
-      removeTags: z.array(z.string()).optional().describe("Tags to remove"),
+      assetId: z.string(),
+      addTags: z.array(z.string()).optional(),
+      removeTags: z.array(z.string()).optional(),
       brandId: brandOpt,
     },
     async ({ assetId, addTags, removeTags, brandId }) => {
@@ -627,12 +614,12 @@ export function registerVisualTools(server: McpServer) {
   // tagging only; this one leaves tags untouched (use tag_asset for those).
   server.tool(
     "update_asset",
-    "Update an asset's display name, description, or active status. Does not touch tags — use tag_asset for those. Set isActive:false to deactivate (soft-hide) an asset, true to reactivate it.",
+    "Update an asset's name, description or active status. For tags use tag_asset.",
     {
-      assetId: z.string().describe("Asset ID"),
-      name: z.string().min(1).optional().describe("New display name"),
-      description: z.string().optional().describe("New description"),
-      isActive: z.boolean().optional().describe("false deactivates (soft-hides) the asset, true reactivates it"),
+      assetId: z.string(),
+      name: z.string().min(1).optional(),
+      description: z.string().optional(),
+      isActive: z.boolean().optional().describe("false soft-hides the asset, true reactivates it"),
       brandId: brandOpt,
     },
     async ({ assetId, name, description, isActive, brandId }) => {
@@ -655,11 +642,11 @@ export function registerVisualTools(server: McpServer) {
   // ── Delete asset ──────────────────────────────────────────────────────────
   server.tool(
     "delete_asset",
-    "Delete an asset from the brand library. Soft-delete by default (removed from the library, file kept). Pass hard: true to also remove the file from storage for good (cannot be undone). Pass confirm: true to proceed.",
+    "Delete a brand library asset. Soft delete by default (file kept). hard: true also removes the file from storage, cannot be undone. Requires confirm: true.",
     {
-      assetId: z.string().describe("Asset ID to delete"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
-      hard: z.boolean().optional().describe("true = permanent: also remove the file from storage. Default false (soft-delete)."),
+      assetId: z.string(),
+      confirm: z.literal(true),
+      hard: z.boolean().optional(),
       brandId: brandOpt,
     },
     async ({ assetId, hard, brandId }) => {
@@ -687,10 +674,10 @@ export function registerVisualTools(server: McpServer) {
   // ── Suggest assets for post ───────────────────────────────────────────────
   server.tool(
     "suggest_assets_for_post",
-    "Get AI-suggested assets from the brand library that match a given post context or topic. Optionally filter to a single asset type.",
+    "Suggest brand library assets matching a post's content or topic.",
     {
-      context: z.string().describe("Post content or topic to find matching assets for"),
-      type: z.enum(["IMAGE", "DOCUMENT", "VIDEO", "LINK", "LOTTIE"]).optional().describe("Restrict suggestions to a single asset type"),
+      context: z.string().describe("Post content or topic"),
+      type: z.enum(["IMAGE", "DOCUMENT", "VIDEO", "LINK", "LOTTIE"]).optional(),
       limit: z.number().int().min(1).max(20).optional().default(5),
       brandId: brandOpt,
     },
@@ -710,14 +697,10 @@ export function registerVisualTools(server: McpServer) {
   // ── Search stock images ───────────────────────────────────────────────────
   server.tool(
     "search_stock_images",
-    [
-      "Search stock photo/video libraries for images matching a query.",
-      "Returns URLs and descriptions. Use import_asset_from_url to add a result to the library.",
-      "Supports detail param: short=url+thumbnail, medium=adds description+credit, full=raw.",
-    ].join(" "),
+    "Search stock photo/video libraries; returns URLs and descriptions. Add a result to the library with import_asset_from_url.",
     {
-      query: z.string().describe("Search query, e.g. 'startup team meeting'"),
-      platform: z.string().optional().describe("Platform to optimize image dimensions for, e.g. 'linkedin'"),
+      query: z.string().describe("e.g. 'startup team meeting'"),
+      platform: z.string().optional().describe("Sizes images for this platform, e.g. 'linkedin'"),
       detail: detailParam("short"),
       brandId: brandOpt,
     },

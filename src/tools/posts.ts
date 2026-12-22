@@ -156,30 +156,18 @@ export function registerPostTools(server: McpServer) {
   // ── Generate post (AI) ────────────────────────────────────────────────────
   server.tool(
     "generate_post",
-    [
-      "Generate AI content for a platform. Returns quickly with a postId and a 'generating' or 'completed' status — it does NOT block until generation fully finishes. Deducts 10 credits per variation.",
-      "To control what the post is about, pass `theme` with a free-text brief (any topic/angle/facts/tone). If you omit `theme`, the topic is RANDOM — so always pass it when the user wants specific content.",
-      "When variations > 1, ALL variations are returned under a SINGLE postId in the `variations` array — it does NOT create one post per variation. `content` is variation 1 (the primary, already saved on the post). Never call generate_post again to 'get the other variations' — they're all in the response.",
-      "`originalContent` (if seen elsewhere) is the pre-voice-rewrite draft, not a separate variation.",
-      "After generating, use create_post to save a chosen variation, then approve_post to schedule it.",
-      "To repurpose: call repurpose_content first, then create_post with the result, then approve_post.",
-      "Generation can take 1-5 minutes (longer with multiple variations or voice rewrite). This tool only waits a short grace period so fast generations can return inline content; if it returns status 'generating', the job is still running server-side — poll get_post with the returned postId until operationStatus is 'completed', then use that content. Do NOT call generate_post again for the same request while it's pending — retrying creates a duplicate draft and wastes credits.",
-      "After generation, visual options (quote/card templates, stock photos) are prepared but NOT attached — brand-library assets are NOT prepared as options on this path. Share viewInBrowser for the visual picker, or call pick_post_visual to attach one. Do not attach a visual unless the user chooses it.",
-      "To attach the user's own uploaded photos, call list_assets to find the asset ID(s), then pick_post_visual with assetId (or assetIds for several).",
-      "The response includes editInVisualEditor: a direct URL to edit the post in the visual editor (once completed).",
-      "To control length, pass `length` (short/medium/long) or `targetWordCount` — do NOT rely on word counts written into `theme`; they are soft hints and get compressed. The result includes `lengthCheck`; surface `lengthCheck.warning` to the user if present.",
-    ].join(" "),
+    "Generate AI post content for a platform. 10 credits per variation. Takes 1-5 min; returns postId, inline content if fast, else status 'generating': poll get_post until operationStatus is completed. Don't call again while pending (duplicate draft, wasted credits). All variations come back under ONE postId in variations; content is variation 1 (already saved); don't call again to get others. originalContent is the pre-voice draft, not a variation. Pass theme for specific content, else the topic is random. Next: create_post to save a chosen variation, then approve_post to schedule. To repurpose: repurpose_content, create_post, approve_post. Visual options are prepared but NOT attached (no brand-library assets): share viewInBrowser, or pick_post_visual only if the user chooses; for their own photos, list_assets then pick_post_visual with assetId/assetIds. Result has editInVisualEditor URL; surface lengthCheck.warning if present.",
     {
       platform: z
         .string()
-        .describe("Platform: x | linkedin | instagram | threads | facebook | custom:<charLimit>"),
-      variations: z.number().min(1).max(5).optional().default(1).describe("Number of variations to generate"),
-      theme: z.string().optional().describe("Free-text topic/brief describing what the post should be about — include any angle, emphasis, key facts, or tone (e.g. \"Launch announcement for our new MCP; emphasize NVIDIA + Stripe + Amotron; B2B authoritative tone\"). ALWAYS pass this when the user wants the post to be about something specific. If omitted, a RANDOM brand theme is used and the topic will NOT match the user's request."),
-      themeId: z.string().optional().describe("Optional ID of a saved brand theme (from list_themes). Most callers should pass the free-text `theme` instead. If both are given, the free-text `theme` wins."),
-      voice: z.string().optional().describe("Voice profile ID to apply"),
-      length: z.enum(["short", "medium", "long"]).optional().describe("Hard post length. short = 50–80 words, medium = 100–150, long = 200–280. Enforced through generation AND the voice rewrite — use this instead of putting word counts in `theme` (theme-text length hints are soft and get compressed). Omit for the platform's natural default."),
-      targetWordCount: z.number().int().min(20).max(1500).optional().describe("Exact word target with a ±15% tolerance band. Wins over `length` when both are given."),
-      language: languageParam("Set the brand's standing language with set_brand_content_language instead when every future generation should use it."),
+        .describe("x | linkedin | instagram | threads | facebook | custom:<charLimit>"),
+      variations: z.number().min(1).max(5).optional().default(1).describe("Number of variations"),
+      theme: z.string().optional().describe("Free-text brief: topic, angle, facts, tone. Always pass when the user wants something specific; omitted = random topic."),
+      themeId: z.string().optional().describe("Saved theme id (list_themes). theme wins if both."),
+      voice: z.string().optional().describe("Voice profile id"),
+      length: z.enum(["short", "medium", "long"]).optional().describe("short 50-80 words, medium 100-150, long 200-280. Enforced; use instead of word counts in theme. Omit = platform default."),
+      targetWordCount: z.number().int().min(20).max(1500).optional().describe("Exact word target (±15%). Wins over length."),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ platform, variations, theme, themeId, voice, length, targetWordCount, language, brandId }) => {
@@ -291,23 +279,22 @@ export function registerPostTools(server: McpServer) {
   // ── Generate bulk posts ───────────────────────────────────────────────────
   server.tool(
     "generate_bulk_posts",
-    "Generate and schedule multiple posts across a date range in the background.",
+    "Generate and schedule many posts across a date range, in the background.",
     {
-      platform: z.string().describe("Platform: x | linkedin | instagram | threads | facebook"),
-      days: z.number().min(1).max(90).describe("Number of days to fill"),
+      platform: z.string().describe("x | linkedin | instagram | threads | facebook"),
+      days: z.number().min(1).max(90).describe("Days to fill"),
       frequency: z
         .enum(["daily", "every_other", "every_third", "weekdays"])
         .optional()
-        .default("daily")
-        .describe("Posting frequency"),
+        .default("daily"),
       postsPerDay: z.number().min(1).max(5).optional().default(1),
       times: z
         .string()
         .optional()
         .default("09:00")
-        .describe("Comma-separated posting times, e.g. '09:00,14:00'"),
+        .describe("Comma-separated, e.g. '09:00,14:00'"),
       voice: z.string().optional().describe("Voice profile ID"),
-      language: languageParam("Set the brand's standing language with set_brand_content_language instead when every future generation should use it."),
+      language: languageParam("Output language. Omit for the brand's language."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ platform, days, frequency, postsPerDay, times, voice, language, brandId }) => {
@@ -337,23 +324,16 @@ export function registerPostTools(server: McpServer) {
   // ── Create post (manual) ──────────────────────────────────────────────────
   server.tool(
     "create_post",
-    [
-      "Save a post draft with custom content to one or more platforms.",
-      "Supported platforms: x, linkedin, instagram, threads, facebook.",
-      "After creating, call approve_post with a future ISO 8601 datetime to schedule it.",
-      "To check which platforms are connected first, call check_social_accounts.",
-      "Each created post includes editInVisualEditor: a direct URL to edit it in the visual editor.",
-    ].join(" "),
+    "Save a post draft with your own content to one or more platforms. Schedule it afterwards with approve_post, or pass scheduledAt. check_social_accounts shows connected platforms. Each post returns editInVisualEditor, a direct edit URL.",
     {
       platforms: z
-        .array(z.enum(PLATFORMS))
-        .describe("One or more platforms: x | linkedin | instagram | threads | facebook"),
-      content: z.string().describe("Post content"),
+        .array(z.enum(PLATFORMS)),
+      content: z.string(),
       scheduledAt: z
         .string()
         .datetime()
         .optional()
-        .describe("ISO 8601 UTC datetime to schedule immediately on save, e.g. 2026-03-11T09:00:00Z"),
+        .describe("ISO 8601 UTC to schedule on save, e.g. 2026-03-11T09:00:00Z"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ platforms, content, scheduledAt, brandId }) => {
@@ -386,22 +366,17 @@ export function registerPostTools(server: McpServer) {
   // ── List posts ────────────────────────────────────────────────────────────
   server.tool(
     "list_posts",
-    [
-      "List recent posts and drafts. Filter by status or platform. Use status='created' to find unscheduled drafts. Returns id+status+scheduledAt by default; use detail='medium' or 'full' for more fields. For a single post use get_post. Published posts carry a `metrics` block (detail='full' = impressions, reactions, comments, shares, clicks, engagementRate, measuredAt, deletedOnPlatform, duplicateOf; detail='medium' = impressions, reactions, likes, comments, engagementRate, deletedOnPlatform, duplicateOf); null means the platform doesn't provide it, 0 is measured zero. For account-level or ranked metrics use social_performance / social_post_performance. Pass `sort` (engagementRate | impressions | reactions) to rank published posts by performance instead of newest-first — e.g. status omitted, sort='engagementRate', from/to for the window, detail='medium'.",
-      "Pagination is offset-based: pass limit and offset. The response includes a `pagination` object ({ total, limit, offset, hasMore }) — keep adding the previous limit to offset while hasMore is true to page through all results.",
-      "from/to filter by when the post is scheduled/published (postAt) — use these for \"posts happening in this window\", e.g. get_calendar-style queries. createdFrom/createdTo filter by when the post row was created (createdAt) — use these for \"posts authored in this window\", independent of when they run. Combine both pairs to scope on both axes at once.",
-      "from/to must be UTC ISO 8601 with a literal 'Z' suffix, e.g. 2026-03-11T09:00:00Z — a numeric offset like +02:00 is rejected. createdFrom/createdTo accept either a 'Z' suffix or a numeric offset, e.g. 2026-03-11T09:00:00+02:00.",
-    ].join(" "),
+    "List posts and drafts (single post: get_post). status 'created' finds unscheduled drafts. Published posts carry metrics at detail medium/full (null = not provided, 0 = measured zero). For account-level or ranked analytics use social_performance / social_post_performance. Page with limit/offset while pagination.hasMore. from/to filter by scheduled/published time; createdFrom/createdTo by creation time; combinable.",
     {
       status: z.enum(["created", "approved", "scheduled", "posted", "failed", "cancelled", "disapproved"]).optional(),
       platform: z.enum(PLATFORMS).optional(),
       limit: z.number().min(1).max(100).optional().default(10),
-      offset: z.number().int().min(0).optional().describe("Row offset for pagination. Start at 0 (default) and add the previous call's limit each time; stop when the response's pagination.hasMore is false."),
-      from: z.string().datetime().optional().describe("Only posts scheduled/published at or after this UTC datetime (postAt), e.g. 2026-03-11T00:00:00Z."),
-      to: z.string().datetime().optional().describe("Only posts scheduled/published at or before this UTC datetime (postAt), e.g. 2026-03-18T00:00:00Z."),
-      createdFrom: z.string().datetime({ offset: true }).optional().describe("Only posts created at or after this datetime (createdAt — when the row was made, not when it runs). ISO 8601 with a 'Z' suffix or numeric offset, e.g. 2026-03-11T00:00:00Z or 2026-03-11T00:00:00+02:00."),
-      createdTo: z.string().datetime({ offset: true }).optional().describe("Only posts created at or before this datetime (createdAt — when the row was made, not when it runs). ISO 8601 with a 'Z' suffix or numeric offset."),
-      sort: z.enum(["engagementRate", "impressions", "reactions"]).optional().describe("Rank PUBLISHED posts by their latest metrics, descending, posts with no value for that metric last (default order: newest first). Only published posts are returned (do not combine with a status other than 'posted'); blogs are not included. Ranks the newest 1000 matching posts. Use from/to to scope to a window."),
+      offset: z.number().int().min(0).optional(),
+      from: z.string().datetime().optional().describe("Scheduled/published at or after. UTC ending in Z only (offsets rejected), e.g. 2026-03-11T00:00:00Z."),
+      to: z.string().datetime().optional().describe("Scheduled/published at or before. UTC ending in Z only."),
+      createdFrom: z.string().datetime({ offset: true }).optional().describe("Created at or after. ISO 8601, Z or numeric offset."),
+      createdTo: z.string().datetime({ offset: true }).optional().describe("Created at or before. ISO 8601, Z or numeric offset."),
+      sort: z.enum(["engagementRate", "impressions", "reactions"]).optional().describe("Rank published posts by metric, descending (default newest first). Returns published only: don't combine with a status other than posted. No blogs. Ranks newest 1000 matches."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       detail: detailParam("short"),
     },
@@ -438,11 +413,11 @@ export function registerPostTools(server: McpServer) {
   // ── View post ─────────────────────────────────────────────────────────────
   server.tool(
     "get_post",
-    "View the full content and status of a single post. Use detail='short'|'medium'|'full' to control verbosity (default full). Multi-variation posts expose a `variations` array (all variations live on one postId). Output shows the final voice-rewritten content by default; pass includeOriginal=true to also see the pre-rewrite draft. Published posts include a `metrics` block (impressions, reactions, likes, comments, shares, clicks, engagementRate, measuredAt, deletedOnPlatform, duplicateOf; null = not provided by the platform, 0 = measured zero; metrics is null for drafts/scheduled posts) at detail='full'; detail='medium' has a compact subset. Includes contentReviewUrl: a direct link to read and approve the generated body, and editInVisualEditor: a direct URL to edit the post in the visual editor.",
+    "Full content and status of one post. Multi-variation posts have a variations array under one postId. Shows the final voice-rewritten text. At detail full (medium: subset), published posts include metrics (null metric = not provided, 0 = measured zero; metrics null for drafts/scheduled). Returns contentReviewUrl (read/approve) and editInVisualEditor links.",
     {
-      postId: z.string().describe("Post ID"),
+      postId: z.string(),
       detail: detailParam("full"),
-      includeOriginal: z.boolean().optional().default(false).describe("Include the pre-voice-rewrite original draft (originalContent). Default false — you normally want the rewritten voice content."),
+      includeOriginal: z.boolean().optional().default(false).describe("Also return the pre-rewrite draft."),
     },
     async ({ postId, detail, includeOriginal }) => {
       const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`);
@@ -478,17 +453,12 @@ export function registerPostTools(server: McpServer) {
   // ── Approve post ──────────────────────────────────────────────────────────
   server.tool(
     "approve_post",
-    [
-      "Approve and schedule a draft post. Requires a future datetime.",
-      "The scheduledAt must be an ISO 8601 UTC datetime, e.g. 2026-03-11T09:00:00Z.",
-      "After approving, the post status becomes 'scheduled'.",
-      "Reddit drafts: a draft whose check is needs_review or blocked is NOT approved and returns CHECK_OVERRIDE_REQUIRED with the reasons. Do NOT retry with override=true unless the user explicitly says to approve that draft anyway.",
-    ].join(" "),
+    "Approve a draft post and schedule it at a future time. A Reddit draft whose check is needs_review or blocked is not approved and returns CHECK_OVERRIDE_REQUIRED with reasons. Do NOT retry with override=true unless the user explicitly says to approve that draft anyway.",
     {
-      postId: z.string().describe("Post ID to approve"),
-      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC datetime to post at"),
-      timezone: z.string().optional().describe("User timezone, e.g. 'America/New_York'"),
-      override: z.boolean().optional().describe("Only for a Reddit draft that failed its check (needs_review or blocked). Pass true only when the user explicitly asked to approve that draft anyway."),
+      postId: z.string(),
+      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC, e.g. 2026-03-11T09:00:00Z"),
+      timezone: z.string().optional().describe("User's IANA timezone, e.g. 'America/New_York'"),
+      override: z.boolean().optional().describe("Only for a failed-check Reddit draft, on the user's explicit request."),
     },
     async ({ postId, scheduledAt, timezone, override }) => {
       let data: Record<string, unknown>;
@@ -536,10 +506,10 @@ export function registerPostTools(server: McpServer) {
   // ── Reschedule post ───────────────────────────────────────────────────────
   server.tool(
     "reschedule_post",
-    "Move a scheduled post to a new time. Pass a future ISO 8601 UTC datetime.",
+    "Move a scheduled post to a new time.",
     {
-      postId: z.string().describe("Post ID to reschedule"),
-      scheduledAt: z.string().datetime().describe("New future ISO 8601 UTC datetime"),
+      postId: z.string(),
+      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC datetime"),
     },
     async ({ postId, scheduledAt }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { scheduledAt });
@@ -560,15 +530,10 @@ export function registerPostTools(server: McpServer) {
   // ── Update post text ──────────────────────────────────────────────────────
   server.tool(
     "update_post",
-    [
-      "Replace a post's text. Pass the full new text; it overwrites the current text and is what gets published.",
-      "Works on drafts and scheduled posts, not on already-posted ones. Visuals, schedule and account stay as they are.",
-      "On a multi-variation post, only the post's text changes: the `variations` list in get_post keeps the originally generated versions.",
-      "For Reddit drafts (title or body) use reddit_edit_draft instead.",
-    ].join(" "),
+    "Overwrite a post's text with the full new text; this is what gets published. Drafts and scheduled posts only, not posted ones. Visuals, schedule and account are unchanged. On multi-variation posts, get_post's variations keep the original versions. For Reddit drafts (title or body) use reddit_edit_draft.",
     {
-      postId: z.string().describe("Post ID to update"),
-      content: z.string().min(1).describe("The full new post text"),
+      postId: z.string(),
+      content: z.string().min(1).describe("Full new text"),
     },
     async ({ postId, content }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { content });
@@ -592,13 +557,10 @@ export function registerPostTools(server: McpServer) {
   // ── Schedule post (alias: approve with time) ──────────────────────────────
   server.tool(
     "schedule_post",
-    [
-      "Schedule a draft or approved post for a specific time. Equivalent to approve_post but named to match 'pking posts schedule'.",
-      "Pass a future ISO 8601 UTC datetime. After scheduling the post status becomes 'scheduled'.",
-    ].join(" "),
+    "Schedule a draft or approved post for a future time; status becomes 'scheduled'. Equivalent to approve_post.",
     {
-      postId: z.string().describe("Post ID to schedule"),
-      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC datetime, e.g. 2026-06-01T09:00:00Z"),
+      postId: z.string(),
+      scheduledAt: z.string().datetime().describe("Future UTC time, e.g. 2026-06-01T09:00:00Z"),
       timezone: z.string().optional().describe("User timezone, e.g. 'America/New_York'"),
     },
     async ({ postId, scheduledAt, timezone }) => {
@@ -624,20 +586,17 @@ export function registerPostTools(server: McpServer) {
   // ── Reply to X post ────────────────────────────────────────────────────────
   server.tool(
     "reply_to_x_post",
-    [
-      "Reply to an X (Twitter) post from the brand's connected X account. Starter (PRO) plan and above.",
-      "Pass the tweet URL or id. By default publishes immediately; use postType 'scheduled' (+scheduledAt) or 'queue' (draft).",
-    ].join(" "),
+    "Reply to an X (Twitter) post from the brand's connected X account. Publishes immediately by default. Starter (PRO)+.",
     {
-      replyTo: z.string().describe("The X (Twitter) tweet URL (x.com/twitter.com) or bare numeric tweet id to reply to"),
-      content: z.string().describe("Reply content"),
+      replyTo: z.string().describe("Tweet URL or numeric tweet id."),
+      content: z.string().describe("Reply text"),
       postType: z
         .enum(["now", "scheduled", "queue"])
         .optional()
-        .describe("'now' (default, publishes immediately), 'scheduled' (requires scheduledAt), or 'queue' (save as draft)"),
-      scheduledAt: z.string().datetime().optional().describe("Future ISO 8601 UTC datetime, required when postType is 'scheduled'"),
-      timezone: z.string().optional().describe("User timezone, e.g. 'America/New_York'"),
-      postingAccountId: z.string().optional().describe("X account to reply from, when the brand has more than one (id from check_social_accounts). Omit to use the brand's default."),
+        .describe("now (default, publishes immediately), scheduled (requires scheduledAt), queue (save as draft)."),
+      scheduledAt: z.string().datetime().optional().describe("Future ISO 8601 UTC, required when postType is scheduled."),
+      timezone: z.string().optional().describe("e.g. 'America/New_York'"),
+      postingAccountId: z.string().optional().describe("From check_social_accounts, if the brand has several X accounts. Omit for default."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ replyTo, content, postType, scheduledAt, timezone, postingAccountId, brandId }) => {
@@ -668,9 +627,9 @@ export function registerPostTools(server: McpServer) {
   // ── Cancel post ───────────────────────────────────────────────────────────
   server.tool(
     "cancel_post",
-    "Cancel a scheduled or approved post, reverting it to draft status without deleting it. Use delete_post to remove it entirely.",
+    "Cancel a scheduled or approved post, returning it to draft. To remove it, use delete_post.",
     {
-      postId: z.string().describe("Post ID to cancel"),
+      postId: z.string(),
     },
     async ({ postId }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { action: "cancel" });
@@ -685,8 +644,8 @@ export function registerPostTools(server: McpServer) {
   // ── Cancel / delete post ──────────────────────────────────────────────────
   server.tool(
     "delete_post",
-    "Cancel and delete a post regardless of its current status (draft, scheduled, or posted).",
-    { postId: z.string().describe("Post ID to delete") },
+    "Cancel and delete a post in any status (draft, scheduled or posted).",
+    { postId: z.string() },
     async ({ postId }) => {
       await api.delete(apiPath`/api/agent/v1/posts/${postId}`);
       return {
@@ -698,9 +657,9 @@ export function registerPostTools(server: McpServer) {
   // ── Calendar ──────────────────────────────────────────────────────────────
   server.tool(
     "get_calendar",
-    "View upcoming scheduled posts sorted by date. Returns id+status+scheduledAt by default; use detail='medium' or 'full' for more fields. For a single post use get_post.",
+    "Upcoming scheduled posts sorted by date. For one post use get_post.",
     {
-      days: z.number().min(1).max(90).optional().default(14).describe("How many days ahead to show"),
+      days: z.number().min(1).max(90).optional().default(14).describe("Days ahead"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       detail: detailParam("short"),
     },

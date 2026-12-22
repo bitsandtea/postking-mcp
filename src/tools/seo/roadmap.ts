@@ -104,26 +104,21 @@ export function registerSeoRoadmapTools(server: McpServer) {
   // ── 6. Generate roadmap ───────────────────────────────────────────────────
   server.tool(
     "seo_generate_roadmap",
-    [
-      "Step 6. Turn one or more clusters into a prioritized content roadmap of blog articles to write.",
-      "Pass `clusterId` (single) or `clusterIds` (array of cluster IDs from seo_list_clusters) — omit both to roadmap all clusters.",
-      "After this, call seo_write_article.",
-      "Pass `languageCode` to scope brief generation to one language when clusterIds is omitted or spans more than one cluster — ignored for a single explicit clusterId, whose own language wins. Omit to use the brand's first configured SEO market language. This WRITES brief/roadmap rows stamped with that language — get it wrong and you mis-stamp them, not just filter a read.",
-    ].join(" "),
+    "Step 6. Turn clusters into a prioritized roadmap of blog articles. Writes brief/roadmap rows. Omit clusterId and clusterIds to roadmap all clusters. Then call seo_write_article.",
     {
       clusterId: z
         .string()
         .optional()
-        .describe("Single cluster ID from seo_list_clusters (convenience for one cluster)"),
+        .describe("One cluster, from seo_list_clusters."),
       clusterIds: z
         .array(z.string())
         .optional()
-        .describe("Array of cluster IDs from seo_list_clusters"),
+        .describe("From seo_list_clusters."),
       languageCode: z
         .string()
         .optional()
         .describe(
-          "DataForSEO-vocabulary language code scoping brief generation to one language, when clusterIds is omitted or spans more than one cluster (ignored for a single explicit clusterId — re-derived from that cluster's own language). Omit to use the brand's first configured SEO market language."
+          "DataForSEO language code. Sets the language briefs are written and stamped in when clusterIds is omitted or has several; ignored for a single clusterId (its own language wins). Omit for the brand's first SEO market language."
         ),
       brandId: brandOpt,
     },
@@ -146,25 +141,18 @@ export function registerSeoRoadmapTools(server: McpServer) {
 
   server.tool(
     "seo_list_roadmap",
-    [
-      "List roadmap items (blog topics queued for writing).",
-      "Ignored (hidden) items are left out unless you pass status=\"ignored\" - use that to see what the search-data reconcile hid as already covered, or what was dismissed (hiddenReason says why; call seo_roadmap_edit action=restore to bring one back).",
-      "type=\"refresh\" lists items that rewrite an EXISTING page that ranks poorly for real search queries (they overwrite that article in place).",
-      "Returns short detail by default: {id, title, status} per item.",
-      "Use detail=\"medium\" for the compact summary (type, priority, primaryKeywords, clusterId, brief {briefId, status, operationId, error}, and when present searchEvidence, refreshPageUrl, hiddenReason, userOverride) or detail=\"full\" for raw objects (metadata.searchEvidence, metadata.refresh with queries + answerQuestions, metadata.hiddenReason, metadata.userOverride).",
-      "Call seo_roadmap_get with detail=\"full\" for a single item's complete detail.",
-    ].join(" "),
+    `List roadmap items (topics queued for writing). Ignored items are hidden unless status="ignored" (already covered or dismissed; restore with seo_roadmap_edit action=restore). detail=medium adds keywords, clusterId, brief {briefId, status, operationId}. One item in full: seo_roadmap_get detail=full.`,
     {
       status: z
         .enum(["suggested", "in_progress", "completed", "ignored"])
         .optional()
-        .describe("Filter by status. Omit for everything except ignored items."),
+        .describe("Omit for all except ignored."),
       type: z
         .enum(["blog_article", "side_page", "tool", "refresh"])
         .optional()
-        .describe("Filter by item type. \"refresh\" = rewrite of an existing page."),
-      priority: z.enum(["high", "medium", "low"]).optional().describe("Filter by priority"),
-      clusterId: z.string().optional().describe("Filter to one cluster ID from seo_list_clusters"),
+        .describe("refresh = rewrites an existing page in place."),
+      priority: z.enum(["high", "medium", "low"]).optional(),
+      clusterId: z.string().optional().describe("From seo_list_clusters."),
       detail: detailParam("short"),
       brandId: brandOpt,
     },
@@ -199,12 +187,9 @@ export function registerSeoRoadmapTools(server: McpServer) {
   // ── Roadmap item — view ───────────────────────────────────────────────────
   server.tool(
     "seo_roadmap_get",
-    [
-      "View a single roadmap item by ID.",
-      "Returns full detail by default (raw object). Use detail=\"medium\" for {id, title, status, primaryKeywords, clusterId} or detail=\"short\" for {id, title, status}.",
-    ].join(" "),
+    "View one SEO roadmap item. medium: id, title, status, primaryKeywords, clusterId. short: id, title, status.",
     {
-      itemId: z.string().describe("Roadmap item ID from seo_list_roadmap"),
+      itemId: z.string().describe("From seo_list_roadmap."),
       detail: detailParam("full"),
       brandId: brandOpt,
     },
@@ -222,23 +207,17 @@ export function registerSeoRoadmapTools(server: McpServer) {
   // ── Roadmap item — edit ───────────────────────────────────────────────────
   server.tool(
     "seo_roadmap_edit",
-    [
-      "Edit a roadmap item's status or override the search-data reconcile. Pass EITHER `action` (a shortcut) OR `status` directly — the server requires at least one.",
-      "`action` shortcuts: \"ignore\" (dismiss the suggestion, status -> ignored, stamps ignoredAt), \"restore\" (ONLY for hidden/ignored items: returns 409 on any other status, so completed work is never reopened; status -> suggested, clears ignoredAt; if the reconcile had hidden it as already covered it also stays visible on later reconcile runs), \"start\" (status -> in_progress, clears ignoredAt/completedAt), \"complete\" (status -> completed, stamps completedAt).",
-      "Sticky overrides the weekly reconcile always respects: \"pin\" (suggested items only: the reconcile will not re-rank it), \"unpin\" (let it re-rank again), \"remove\" (hide it and never re-create it - use for a keyword or topic the user does not want).",
-      "\"start\" on a type=\"refresh\" item now CREATES A REFRESH BRIEF (it does not rewrite anything yet): same as seo_roadmap_create_brief. Poll get_job on the returned operationId, review the brief with seo_get_brief (kind=\"refresh\", changes[]), then approve it with seo_approve_briefs - THAT approval rewrites the existing article in place (blog articles only). Confirm with the user before approving.",
-      "There is no title or priority field on this endpoint — the roadmap item's title and priority cannot be edited via this tool (or the underlying server route at all).",
-    ].join(" "),
+    "Change a roadmap item's status or pin/hide it. Pass action OR status (at least one). Cannot edit title or priority. 'start' on a type='refresh' item creates a refresh brief (same as seo_roadmap_create_brief): poll get_job, review with seo_get_brief, approve with seo_approve_briefs, which rewrites the article in place (blog only); confirm with the user first.",
     {
-      itemId: z.string().describe("Roadmap item ID from seo_list_roadmap"),
+      itemId: z.string().describe("From seo_list_roadmap."),
       action: z
         .enum(["ignore", "restore", "start", "complete", "pin", "unpin", "remove"])
         .optional()
-        .describe("Shortcut: ignore -> ignored, restore -> suggested (hidden/ignored items only, else 409; stays visible), start -> in_progress (a refresh item: rewrites its page, returns operationId), complete -> completed, pin/unpin -> freeze/unfreeze the item's rank, remove -> hide permanently."),
+        .describe("ignore = dismiss; restore = only hidden/ignored items (else 409), back to suggested; start = in_progress; complete; pin/unpin = freeze/unfreeze rank (pin: suggested items only); remove = hide and never re-create (unwanted keyword/topic)."),
       status: z
         .enum(["suggested", "in_progress", "completed", "ignored"])
         .optional()
-        .describe("Set the status directly. Omit if using `action` instead."),
+        .describe("Set directly; omit if using action."),
       brandId: brandOpt,
     },
     async ({ itemId, action, status, brandId }) => {
@@ -257,29 +236,22 @@ export function registerSeoRoadmapTools(server: McpServer) {
   // ── Roadmap item — create brief ───────────────────────────────────────────
   server.tool(
     "seo_roadmap_create_brief",
-    [
-      "Create the brief for ONE roadmap item (the Plan tab's \"Create brief\" button). Idempotent: if the item already has a brief it returns outcome \"exists\" with that briefId. If the item's last brief FAILED (brief.status \"failed\", brief.error says why), calling this again retries it (outcome \"started\").",
-      "For a normal item this drafts a new-article brief. For a type=\"refresh\" item it drafts a REFRESH brief for the existing page (kind=\"refresh\", with a proposed changes[] edit plan).",
-      "Returns {briefId, operationId, outcome: \"started\" | \"exists\"}. When started, poll get_job(operationId) until completed, then read it with seo_get_brief and (optionally) refine it with seo_edit_brief.",
-      "Nothing is written or rewritten until the brief is approved with seo_approve_briefs. Approving a refresh brief overwrites the existing article in place - confirm with the user first.",
-      "Find items with seo_list_roadmap (brief.status \"none\" = no brief yet).",
-      "Pass `type: \"side_page\"` + `pageType` (feature | how_to | use_case) to plan a researched side page for the item instead of an article (optional `key` = page URL path); approving that brief writes the side page on the brand's landing page (article credits).",
-    ].join(" "),
+    "Create the brief for one roadmap item. If one exists returns outcome 'exists' with briefId; a failed brief is retried. type='refresh' items get a refresh brief (changes[] plan) for the existing page. Returns briefId, operationId, outcome. If started, poll get_job, then seo_get_brief / seo_edit_brief. Nothing is written until seo_approve_briefs; approving a refresh brief overwrites the article, so confirm with the user. Find items via seo_list_roadmap (brief.status 'none'). type 'side_page' + pageType plans a side page instead; approving writes it (article credits).",
     {
-      itemId: z.string().describe("Roadmap item ID from seo_list_roadmap"),
+      itemId: z.string().describe("From seo_list_roadmap."),
       type: z
         .enum(["side_page"])
         .optional()
-        .describe("Optional. \"side_page\" = build a feature / how-to / use-case side page brief for this item (requires pageType). Omit for the item's own brief type."),
+        .describe("'side_page' requires pageType. Omit for the item's own type."),
       pageType: z
         .enum(["feature", "how_to", "use_case"])
         .optional()
-        .describe("With type \"side_page\" (required there): feature = one feature or service; how_to = step-by-step guide; use_case = one kind of customer and their jobs."),
+        .describe("feature = one feature/service; how_to = step-by-step; use_case = one customer type and their jobs."),
       key: z
         .string()
         .min(1)
         .optional()
-        .describe("With type \"side_page\": the page URL path, e.g. \"features/scheduler\". Omitted = derived from the item keyword."),
+        .describe("side_page only: URL path, e.g. 'features/scheduler'. Default from keyword."),
       brandId: brandOpt,
     },
     async ({ itemId, type, pageType, key, brandId }) => {
@@ -296,10 +268,10 @@ export function registerSeoRoadmapTools(server: McpServer) {
   // ── Roadmap item — delete ─────────────────────────────────────────────────
   server.tool(
     "seo_roadmap_delete",
-    "Permanently delete a roadmap item. Pass confirm: true to proceed — this is irreversible.",
+    "Permanently delete a roadmap item. Irreversible; requires confirm: true.",
     {
-      itemId: z.string().describe("Roadmap item ID to delete"),
-      confirm: z.literal(true).describe("Must be true to confirm deletion"),
+      itemId: z.string().describe("Roadmap item ID"),
+      confirm: z.literal(true),
       brandId: brandOpt,
     },
     async ({ itemId, brandId }) => {

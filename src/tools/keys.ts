@@ -9,7 +9,7 @@ export function registerKeyTools(server: McpServer) {
   // ── List API keys ─────────────────────────────────────────────────────────
   server.tool(
     "list_api_keys",
-    "List all API keys on the account. Shows prefix, scope, and revocation status. Does NOT show raw tokens. Lists default short; pass detail=medium/full for more fields.",
+    "List account API keys: prefix, scope, revocation status. No raw tokens.",
     { detail: detailParam("short") },
     async ({ detail }) => {
       const data = await api.get<any>(apiPath`/api/agent/v1/keys`);
@@ -37,14 +37,10 @@ export function registerKeyTools(server: McpServer) {
   // ── Create API key ────────────────────────────────────────────────────────
   server.tool(
     "create_api_key",
-    [
-      "Create a new PostKing API key. The raw token (pk_live_*) is returned ONCE in this response and never shown again.",
-      "Store it immediately — treat it like a password. Scope: 'write' (default) or 'read'.",
-      "Not available over an OAuth connection or with a brand-limited key (the request is refused); create keys from the PostKing dashboard instead.",
-    ].join(" "),
+    "Create a PostKing API key. The raw token (pk_live_*) is shown ONCE: store it immediately, treat as a password. Refused over OAuth or with a brand-limited key; create keys in the dashboard then.",
     {
-      name: z.string().optional().default("postking-mcp").describe("Descriptive name for the key"),
-      scope: z.enum(["write", "read"]).optional().default("write").describe("Permission scope"),
+      name: z.string().optional().default("postking-mcp"),
+      scope: z.enum(["write", "read"]).optional().default("write"),
     },
     async ({ name, scope }) => {
       const data = await api.post<any>(apiPath`/api/agent/v1/keys`, {
@@ -78,10 +74,10 @@ export function registerKeyTools(server: McpServer) {
   // ── Revoke API key ────────────────────────────────────────────────────────
   server.tool(
     "revoke_api_key",
-    "Permanently revoke an API key. Pass confirm: true to proceed — this is irreversible and any clients using this key will stop working immediately. Not available over an OAuth connection or with a brand-limited key; revoke from the PostKing dashboard instead.",
+    "Permanently revoke an API key. Irreversible; clients using it stop working immediately. Not available over OAuth or with a brand-limited key; use the PostKing dashboard instead.",
     {
-      keyId: z.string().describe("API key ID from list_api_keys"),
-      confirm: z.literal(true).describe("Must be true to confirm revocation"),
+      keyId: z.string().describe("From list_api_keys"),
+      confirm: z.literal(true),
     },
     async ({ keyId }) => {
       await api.delete(apiPath`/api/agent/v1/keys/${keyId}`);
