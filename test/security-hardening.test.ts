@@ -185,7 +185,7 @@ test("one client cannot fill the user's session slots or reclaim another's", () 
 });
 
 test("the body budget caps bytes and large bodies per user and overall, and releases them", () => {
-  const budget = new BodyBudget({ totalBytes: 100, perUserBytes: 60, largeBytes: 10, totalLarge: 2, perUserLarge: 1 });
+  const budget = new BodyBudget({ totalBytes: 100, perUserBytes: 60, largeBytes: 10, totalLarge: 2, perUserLarge: 1, smallBytes: 0, smallReserveBytes: 0, perUserSmallBytes: 0 });
   const status = (s: number) => (e: unknown) => (e as { status?: number }).status === s;
   const a = budget.open("a");
   a.grow(50);
@@ -205,7 +205,7 @@ test("the body budget caps bytes and large bodies per user and overall, and rele
 test("the hosted server answers 429 while a user's large upload is in flight, and recovers", async () => {
   const server = await runHttp({
     port: 0,
-    bodyBudget: { totalBytes: 4096, perUserBytes: 4096, largeBytes: 100, totalLarge: 4, perUserLarge: 1 },
+    bodyBudget: { totalBytes: 4096, perUserBytes: 4096, largeBytes: 100, totalLarge: 4, perUserLarge: 1, smallBytes: 0, smallReserveBytes: 0, perUserSmallBytes: 0 },
   });
   const port = (server.address() as AddressInfo).port;
   const headers = { authorization: "Bearer key-big", "content-type": "application/json", "content-length": "500" };

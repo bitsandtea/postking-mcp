@@ -30,6 +30,10 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   // Open-ended Reddit search and the shared subreddit dataset
   "reddit_discover_subreddits",
   "reddit_global_pool",
+  // Only queues a version for the user's browser extension: nothing is sent from here.
+  "send_to_medium",
+  // Old name of import_assets_from_urls
+  "import_assets_csv",
 ]);
 
 /** Description fragments to swap, per tool. */
@@ -37,6 +41,12 @@ const DESCRIPTION_EDITS: Record<string, [string, string][]> = {
   add_brand_language: [["tell the user to upgrade", "tell the user the plan limit"]],
   seo_publish_article: [[" with a checkoutUrl", ""]],
   reddit_add_to_pool: [[" Names typically come from reddit_discover_subreddits.", ""]],
+  get_social_article: [
+    ["(from rewrite_for_medium or send_to_medium)", "(from rewrite_for_medium)"],
+    ["review with the user before send_to_medium", "review with the user"],
+  ],
+  update_social_article: [["see send_to_medium; ", ""]],
+  rewrite_for_medium: [[", and call send_to_medium to queue it for the PostKing extension", ". To send it, the user opens the article in PostKing"]],
 };
 
 export function chatgptDescription(name: string, description: string): string {
@@ -81,6 +91,12 @@ Sign-in is handled by ChatGPT's connection settings. Use \`whoami\` or \`health\
 const SALES =
   /billing_[a-z_]+|check[- ]?out(?:Url| link|\.stripe)|top(?:ped)?[- ]?(?:it )?up|topup\b|\bupgrad(?:e|ing) (?:to|your|now|the plan|link)|\bto upgrade\b|\bplease upgrade\b|\bbuy (?:more|credits)|\bpurchase\b|\/dashboard\/account\/(?:billing|usage)|AGENT INSTRUCTION/i;
 
+/** Result text that points at send_to_medium, which this variant does not have. */
+const HIDDEN_TOOL_HINTS: [string, string][] = [
+  ["To send: send_to_medium, then the user presses Send in the PostKing extension", "To send: the user opens the article in PostKing and presses Send with the PostKing extension"],
+  [" (dashboardUrl from send_to_medium)", ""],
+];
+
 /** Markers that are a purchase path wherever they appear, including inside long text. */
 const PURCHASE_PATH = /billing_(?:topup|subscribe|list_packs|list_tiers)|checkout\.stripe\.com|\/dashboard\/account\/(?:billing|usage)/i;
 
@@ -101,6 +117,8 @@ function plainLimit(text: string): string {
 
 function scrub(value: unknown, key: string): unknown {
   if (typeof value === "string") {
+    const hinted = HIDDEN_TOOL_HINTS.reduce((text, [from, to]) => text.replace(from, to), value);
+    if (hinted !== value) return hinted;
     const sells = PURCHASE_PATH.test(value) || (MESSAGE_KEY.test(key) && SALES.test(value));
     return sells ? plainLimit(value) : value;
   }

@@ -185,14 +185,14 @@ export function registerVisualTools(server: McpServer) {
     "upload_asset",
     hosted ? [
       "Upload an asset to the brand library from base64-encoded content.",
-      "This hosted server cannot read files from your computer. For anything but small images use the chunked flow: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
+      "For anything but small images use the chunked flow: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
       "Images and other files must be 10MB or smaller; documents (pdf, doc, docx, txt) up to 50MB via the chunked flow.",
       "Returns the new asset ID and URL.",
     ].join(" ") : "Upload an asset to the brand library. Pass exactly one of filePath (preferred; required for video/documents) or fileBase64. Videos (mp4, webm, mov, avi, m4v; max 500MB) and documents (pdf, doc, docx, txt; max 50MB) need filePath. Images and other files max 10MB. If there is no local path and base64 is large and may truncate (remote transport), use upload_asset_begin, upload_asset_chunk, upload_asset_finish. Returns asset ID and URL.",
     {
       ...(hosted ? {} : { filePath: z.string().optional().describe("Absolute local path.") }),
-      fileBase64: z.string().optional().describe("Base64 content, when no local path."),
-      fileName: z.string().optional().describe("With extension. Derived from filePath if omitted."),
+      fileBase64: z.string().optional().describe(hosted ? "Base64 content of the file." : "Base64 content, when no local path."),
+      fileName: z.string().optional().describe(hosted ? "With extension." : "With extension. Derived from filePath if omitted."),
       mimeType: z.string().optional().describe("e.g. image/png"),
       name: z.string().optional().describe("Display name"),
       description: z.string().optional(),
@@ -302,7 +302,8 @@ export function registerVisualTools(server: McpServer) {
   // ── Upload asset — chunked flow (begin) ────────────────────────────────────
   server.tool(
     "upload_asset_begin",
-    "Start a chunked upload, for large files over remote/HTTP where a big fileBase64 in upload_asset can be truncated. Then call upload_asset_chunk per chunk in order, then upload_asset_finish. uploadId expires after 10 min idle. Limits: 10MB; documents (pdf, doc, docx, txt) about 50MB. Videos (up to 500MB) can't be chunked: use upload_asset with filePath.",
+    "Start a chunked upload of base64 content, for large files where a single fileBase64 in upload_asset can be truncated. Then call upload_asset_chunk per chunk in order, then upload_asset_finish. uploadId expires after 10 min idle. Limits: 10MB; documents (pdf, doc, docx, txt) about 50MB. " +
+      (hosted ? "Videos can't be chunked: use import_asset_from_url with a public URL." : "Videos (up to 500MB) can't be chunked: use upload_asset with filePath."),
     {
       fileName: z.string().max(300).describe("With extension, e.g. logo.png."),
       fileSize: z.number().optional().describe("Decoded byte length. Recommended, detects truncation."),
@@ -535,27 +536,34 @@ export function registerVisualTools(server: McpServer) {
   );
 
   // ── Import assets from URL list ────────────────────────────────────────────
-  server.tool(
-    "import_assets_csv",
-    "Batch-import assets into the brand library from public URLs (an array, not a CSV file).",
-    {
-      urls: z.array(z.string().url()).min(1).max(50).describe("Public asset URLs"),
-      detail: detailParam("short"),
-      brandId: brandOpt,
-    },
-    async ({ urls, detail, brandId }) => {
-      const id = requireBrandId(brandId);
-      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/assets/import-urls`, { urls });
-      const dataRec = data as Record<string, unknown>;
-      const result = {
-        imported: dataRec.imported ?? 0,
-        errors: dataRec.errors ?? [],
-        detail,
-        assets: projectList(detail, (dataRec.assets ?? []) as Record<string, unknown>[], assetProjector),
-      };
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    }
-  );
+  // import_assets_csv is the old name, kept for existing clients on /mcp.
+  const importFromUrls = [
+    ["import_assets_from_urls", "Batch-import assets into the brand library from a list of public URLs."],
+    ["import_assets_csv", "Deprecated: use import_assets_from_urls."],
+  ] as const;
+  for (const [toolName, toolDescription] of importFromUrls) {
+    server.tool(
+      toolName,
+      toolDescription,
+      {
+        urls: z.array(z.string().url()).min(1).max(50).describe("Public asset URLs"),
+        detail: detailParam("short"),
+        brandId: brandOpt,
+      },
+      async ({ urls, detail, brandId }) => {
+        const id = requireBrandId(brandId);
+        const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/assets/import-urls`, { urls });
+        const dataRec = data as Record<string, unknown>;
+        const result = {
+          imported: dataRec.imported ?? 0,
+          errors: dataRec.errors ?? [],
+          detail,
+          assets: projectList(detail, (dataRec.assets ?? []) as Record<string, unknown>[], assetProjector),
+        };
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+      }
+    );
+  }
 
   // ── Tag asset ─────────────────────────────────────────────────────────────
   // The server's AssetPatchBody (PostKing src/agent/schemas/visuals.ts) only

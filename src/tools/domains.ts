@@ -103,7 +103,7 @@ export function registerDomainTools(server: McpServer) {
   // ── Switch hosting mode (atomic) ──────────────────────────────────────────
   server.tool(
     "switch_domain_hosting_mode",
-    "Switch a VERIFIED domain between postking and self_hosted, along with every landing page and blog connected to it, in one transaction. Non-destructive and reversible: nothing is disconnected and URLs/noindex/routing stay; use instead of delete_domain + re-add. First call with dryRun: true, show the user the changes, confirm, then call for real. Errors: 404 domain_not_found; 409 domain_not_verified (run verify_domain); 409 external_attachments (an 'external' page or blog is attached and can't be switched). self_hosted also needs a revalidate secret: set_domain_revalidate_secret.",
+    "Switch a VERIFIED domain between postking and self_hosted, along with every landing page and blog connected to it, in one transaction. Reversible: nothing is disconnected and URLs/noindex/routing stay; use instead of delete_domain + re-add. First call with dryRun: true, show the user the changes, confirm, then call for real. Errors: 404 domain_not_found; 409 domain_not_verified (run verify_domain); 409 external_attachments (an 'external' page or blog is attached and can't be switched). self_hosted also needs a revalidate secret: set_domain_revalidate_secret.",
     {
       domainId: z.string().describe("From list_domains; must be verified."),
       hostingMode: z.enum(["postking", "self_hosted"]).describe("Target mode."),

@@ -63,7 +63,8 @@ describe("annotations", () => {
       expect(hint.get(name), name).toBe(true);
     }
     expect(hint.get("list_brands")).toBe(false);
-    expect(hint.get("create_post")).toBe(false);
+    expect(hint.get("create_post")).toBe(true);
+    expect(hint.get("list_posts")).toBe(false);
   });
 });
 

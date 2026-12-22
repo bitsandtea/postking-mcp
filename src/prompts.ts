@@ -692,7 +692,7 @@ Lists all active items with ID, name, and content type. Filter by \`tag\`, \`glo
 Fetch the full content and metadata for a single item.
 
 **Step 3 — Create** (\`knowledge_create\` → poll \`get_job\`)
-Async (~15–30 s). Pass \`name\`, \`content\` (text or JSON string), \`contentType\` (text/json), optional \`description\` and \`tags[]\`. Set \`isGlobal: true\` to share across all brands on the account. Poll \`get_job\` until \`state=completed\`.
+Async (~15–30 s). Pass \`name\`, \`content\` (text or JSON string), \`contentType\` (text/json), optional \`description\` and \`tags[]\`. An item belongs to one brand; create it in each brand that needs it. Poll \`get_job\` until \`state=completed\`.
 
 **Step 4 — Update** (\`knowledge_update\`)
 Edit name, description, content, or tags for an existing item. Minor updates are sync; large content changes may queue a background enrichment job.

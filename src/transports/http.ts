@@ -101,6 +101,8 @@ const sessions = new SessionTable<SessionEntry>(sessionLimitsFromEnv());
 
 /** How long a body stays charged when the client hangs up while its call is still running. */
 const ABANDONED_BODY_HOLD_MS = 60_000;
+/** Longer than any tool call runs. */
+const MAX_BODY_HOLD_MS = 15 * 60_000;
 
 function closeEvicted(entries: SessionEntry[]): void {
   for (const e of entries) {
@@ -339,7 +341,10 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       if (res.destroyed) return; // hung up during introspection: "close" will not fire again
       const lease = bodies.open(userId ?? "");
       let dispatched = false;
+      // A client that never reads its answer must not hold its share for good.
+      const holdLimit = setTimeout(() => lease.release(), MAX_BODY_HOLD_MS).unref();
       res.once("close", () => {
+        clearTimeout(holdLimit);
         if (dispatched && !res.writableFinished) setTimeout(() => lease.release(), ABANDONED_BODY_HOLD_MS).unref();
         else lease.release();
       });

@@ -100,6 +100,70 @@ describe("markdown conversion of hostile stored HTML", () => {
   });
 });
 
+describe("body budget", () => {
+  it("keeps room for ordinary calls while large bodies fill the rest", () => {
+    const budget = new BodyBudget();
+    const MiB = 1024 * 1024;
+    let refused = 0;
+    for (let i = 0; i < 6; i++) {
+      try {
+        budget.open(`user${i}`).grow(16 * MiB);
+      } catch {
+        refused++;
+      }
+    }
+    expect(refused).toBe(1);
+    expect(() => budget.open("someone-else").grow(64 * 1024)).not.toThrow();
+  });
+
+  it("keeps room for ordinary calls while a few users send many bodies of any size", () => {
+    const KiB = 1024;
+    for (const size of [1024 * KiB, 65 * KiB, 64 * KiB, 500]) {
+      const budget = new BodyBudget();
+      for (const user of ["a", "b", "c", "d", "e"]) {
+        for (let i = 0; i < 2000; i++) {
+          try {
+            budget.open(user).grow(size);
+          } catch {
+            break;
+          }
+        }
+      }
+      expect(() => budget.open("someone-else").grow(500)).not.toThrow();
+    }
+  });
+
+  it("always admits one ordinary call per account, even when others filled the reserve", () => {
+    const budget = new BodyBudget();
+    for (let user = 0; user < 40; user++) {
+      for (let i = 0; i < 16; i++) {
+        try {
+          budget.open(`user${user}`).grow(64 * 1024);
+        } catch {
+          break;
+        }
+      }
+    }
+    const lease = budget.open("someone-else");
+    expect(() => lease.grow(10 * 1024)).not.toThrow();
+    expect(() => lease.grow(60 * 1024)).not.toThrow();
+    expect(() => budget.open("someone-else").grow(1024)).toThrow();
+  });
+
+  it("moves a growing body out of the reserve and gives everything back", () => {
+    const budget = new BodyBudget();
+    const leases = Array.from({ length: 20 }, () => budget.open("u"));
+    // Each passes through the reserve on its way: twenty at once would not fit there.
+    for (const lease of leases) for (const kib of [30, 64, 100]) lease.grow(kib * 1024);
+    expect(budget.heldBytes).toBe(20 * 100 * 1024);
+    for (const lease of leases) {
+      lease.release();
+      lease.release();
+    }
+    expect(budget.heldBytes).toBe(0);
+  });
+});
+
 describe("knowledge_create", () => {
   it("does not send an account-wide item to the API", async () => {
     const handlers = new Map<string, (args: Record<string, unknown>) => Promise<{ isError?: boolean; content: { text: string }[] }>>();
