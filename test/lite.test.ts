@@ -162,7 +162,7 @@ describe("run helpers", () => {
     const direct = await call(full, "update_post", args);
     const directRequest = fetchStub.mock.calls.map(([url, init]) => [String(url), init?.method, init?.body]);
     fetchStub.mockClear();
-    const viaHelper = await call(lite, "run_write", { tool: "update_post", args });
+    const viaHelper = await call(lite, "run_delete", { tool: "update_post", args });
     expect(viaHelper).toEqual(direct);
     expect(directRequest).toHaveLength(1);
     expect(fetchStub.mock.calls.map(([url, init]) => [String(url), init?.method, init?.body])).toEqual(directRequest);
@@ -178,7 +178,7 @@ describe("run helpers", () => {
   });
 
   it("accept args sent as a JSON string", async () => {
-    const res = await call(lite, "run_write", {
+    const res = await call(lite, "run_delete", {
       tool: "update_post",
       args: JSON.stringify({ postId: "p1", content: "new text", brandId: "b1" }),
     });

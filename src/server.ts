@@ -72,6 +72,7 @@ import { registerReplyDraftTools } from "./tools/reply-drafts.js";
 import { registerAgentUpdateTools } from "./tools/agent-updates.js";
 import { registerBrandToolsTools } from "./tools/brand-tools.js";
 import { registerExportTools } from "./tools/export.js";
+import { registerSiteCheckTools } from "./tools/site-check.js";
 import { registerPrompts } from "./prompts.js";
 
 // Both `src/server.ts` (via tsx) and the compiled `dist/server.js` sit one
@@ -302,6 +303,7 @@ export function createServer(
   registerAgentUpdateTools(server);
   registerBrandToolsTools(server);
   registerExportTools(server);
+  registerSiteCheckTools(server);
   // The guided prompts walk through login and upgrade steps the ChatGPT variant does not have.
   if (!chatgpt) registerPrompts(server);
 

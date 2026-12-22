@@ -47,6 +47,32 @@ const EXPLICIT_HINTS: Record<string, Hints> = {
   // restore-is-destructive rule below. Mirrors seo_restore_cluster/
   // seo_restore_keyword, which are plain writes for the same reason.
   brand_truth_restore: WRITE,
+  // Brings an archived storyline back: nothing is lost.
+  storyline_restore: WRITE,
+
+  // Overwrite or remove existing content despite names with no delete token.
+  update_post: DESTRUCTIVE,
+  set_post_cards: DESTRUCTIVE,
+  edit_post_card: DESTRUCTIVE,
+  update_blog_article: DESTRUCTIVE,
+  refresh_blog_article: DESTRUCTIVE,
+  enrich_blog_article: DESTRUCTIVE,
+  update_social_article: DESTRUCTIVE,
+  reddit_edit_draft: DESTRUCTIVE,
+  seo_merge_clusters: DESTRUCTIVE,
+  seo_edit_cluster: DESTRUCTIVE,
+  seo_bulk_edit_keywords: DESTRUCTIVE,
+  seo_edit_brief: DESTRUCTIVE,
+  seo_regenerate_brief: DESTRUCTIVE,
+  storyline_set_brief: DESTRUCTIVE,
+  storyline_edit_brief: DESTRUCTIVE,
+  storyline_edit_strategy: DESTRUCTIVE,
+  storyline_regenerate_line_item: DESTRUCTIVE,
+  knowledge_update: DESTRUCTIVE,
+  brand_truth_update: DESTRUCTIVE,
+  edit_audience: DESTRUCTIVE,
+  set_social_media_rules: DESTRUCTIVE,
+  update_brand_website_links: DESTRUCTIVE,
 
   // Runs a live Google URL Inspection and spends one of the property's daily
   // checks — a write, despite the read-only "search_" prefix.
@@ -63,7 +89,7 @@ const EXPLICIT_HINTS: Record<string, Hints> = {
   tool_leads: READ_ONLY,
 
   // Replaces a draft's body and re-queues it: same input, same result.
-  reply_draft_update: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  reply_draft_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
 
   // Sets a status on an update: repeating the same call gives the same result.
 
@@ -133,6 +159,7 @@ const OPEN_WORLD_EXACT = new Set([
   "reddit_generate_pool",
   "reddit_add_to_pool",
   "onboard_brand",
+  "site_check_start",
   "enrich_brand_website_links",
   "competitor_add",
   "competitor_analyze",

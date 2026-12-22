@@ -59,7 +59,7 @@ export const CATEGORIES = {
     tools: [
       "list_blogs", "create_publication", "update_publication", "set_publication_hosting_mode",
       "delete_publication", "list_publications", "generate_blog_post", "refresh_blog_article",
-      "enrich_blog_article", "get_blog_article", "update_blog_article", "schedule_blog_article",
+      "enrich_blog_article", "create_blog_article", "get_blog_article", "update_blog_article", "schedule_blog_article",
       "delete_blog_article", "list_blog_authors", "create_blog_author", "update_blog_author",
       "generate_blog_author", "set_default_blog_author", "list_blog_categories",
       "create_blog_category", "update_blog_category", "delete_blog_category",
@@ -144,13 +144,13 @@ export const CATEGORIES = {
     ],
   },
   insights: {
-    covers: "Search performance, AI visibility, index status",
+    covers: "Search performance, AI visibility, index status, free website check",
     tools: [
       "search_index_status", "search_index_check", "search_google_ai", "search_performance",
       "search_ai_visibility", "search_ai_citations", "search_worklist", "search_page_journey",
       "search_page_performance", "search_sources", "ai_visibility_run", "ai_visibility_run_status",
       "ai_visibility_topics_list", "ai_visibility_topic_add", "ai_visibility_topic_include",
-      "ai_visibility_topic_remove",
+      "ai_visibility_topic_remove", "site_check_start", "site_check_status",
     ],
   },
   competitors: {

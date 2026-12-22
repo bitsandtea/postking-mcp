@@ -59,8 +59,14 @@ Sign-in is handled by ChatGPT's connection settings. Use \`whoami\` or \`health\
 - Tools that return an \`operationId\`: poll \`get_job(operationId)\`, or pass \`wait: true\` where supported, until \`state\` is \`completed\` or \`failed\`.
 - Before generating something that may already exist, check \`list_operations(kind=..., state='completed')\`.
 
+## Website check
+\`site_check_start\` compares the brand's site against rivals and lists technical findings. It is free, once per brand. Poll \`site_check_status\`; results fill in over several minutes.
+
+## Your own blog articles
+\`create_blog_article\` starts a draft. Write the body with \`update_blog_article\`, then set \`status: 'published'\`.
+
 ## Free and credits
-- Free: scheduling posts you write yourself (10 a week per connected account, 3 a week on X) and publishing blog articles you write yourself.
+- Free: scheduling posts you write yourself (10 a week per connected account, 3 a week on X), publishing blog articles you write yourself, and the website check.
 - Generating content uses credits. \`get_credits\` shows the balance.
 - When a plan limit is reached, say so plainly. Plan details: ${PLANS_INFO_URL}
 

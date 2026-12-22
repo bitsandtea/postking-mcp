@@ -129,8 +129,8 @@ describe("reply draft tools", () => {
     expect(descriptions.get("reply_draft_update")).toContain("queued, filled, failed, stale or cancelled");
   });
 
-  it("annotations: update is a non-destructive idempotent write", () => {
-    expect(annotationsFor("reply_draft_update")).toMatchObject({ destructiveHint: false, readOnlyHint: false, idempotentHint: true });
+  it("annotations: update overwrites the text, idempotently", () => {
+    expect(annotationsFor("reply_draft_update")).toMatchObject({ destructiveHint: true, readOnlyHint: false, idempotentHint: true });
   });
 
   it("annotations: cancel is destructive, list is read-only, create is a plain write", () => {

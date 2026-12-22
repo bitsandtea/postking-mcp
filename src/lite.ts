@@ -75,7 +75,7 @@ export const HELPER_TOOLS: Tool[] = [
     false,
     true,
   ]),
-  runner("run_delete", "Run a delete tool", "Run a tool that deletes or removes something, found with find_tools.", [
+  runner("run_delete", "Run a delete tool", "Run a tool that deletes, removes or overwrites something, found with find_tools.", [
     false,
     true,
     true,

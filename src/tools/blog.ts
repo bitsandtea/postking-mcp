@@ -609,6 +609,24 @@ export function registerBlogTools(server: McpServer) {
     }
   );
 
+  // ── Create a hand-written article ─────────────────────────────────────────
+  server.tool(
+    "create_blog_article",
+    "Start a blog article you write yourself: a draft with a title and an empty body, no credits used. Then write the body with update_blog_article (content); status:'published' makes it live on the PostKing blog, and publish_blog_article pushes it to external platforms. Articles you write yourself can be published on any plan. For a generated article use generate_blog_post.",
+    {
+      title: z.string().min(1).describe("The URL slug is derived from it."),
+      publicationId: z.string().optional().describe("From list_publications. Required when the brand has more than one."),
+      brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
+    },
+    async ({ title, publicationId, brandId }) => {
+      const id = requireBrandId(brandId);
+      const data = await api.post<any>(apiPath`/api/agent/v1/brands/${id}/articles`, { title, publicationId });
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(slimArticle(data?.article ?? data), null, 2) }],
+      };
+    }
+  );
+
   // ── Update blog article ───────────────────────────────────────────────────
   server.tool(
     "update_blog_article",
