@@ -2,7 +2,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { api } from "../client.js";
 import { pollUntilDone } from "../poll.js";
-import { requireBrandId, setActiveBrandId, getActiveBrandId, isBrandAllowed } from "../state.js";
+import {
+  requireBrandId,
+  setActiveBrandId,
+  getActiveBrandId,
+  isBrandAllowed,
+  BRAND_ID_PATTERN,
+  MAX_BRAND_ID_LENGTH,
+} from "../state.js";
 import { detailParam, projectList, truncate, type Projector } from "../detail.js";
 import { SUPPORTED_LANGUAGES, SUPPORTED_LANGUAGE_CODES, languageParam } from "../languages.js";
 import { apiPath, apiQuery } from "../apiPath.js";
@@ -46,14 +53,16 @@ export function registerBrandTools(server: McpServer) {
   server.tool(
     "set_active_brand",
     "Set the active brand for this session. All subsequent tools will use this brand by default.",
-    { brandId: z.string().describe("The brand ID to activate") },
+    { brandId: z.string().max(MAX_BRAND_ID_LENGTH).regex(BRAND_ID_PATTERN).describe("The brand ID to activate") },
     async ({ brandId }) => {
       if (!(await isBrandAllowed(brandId))) {
         throw new Error(
           "This connection does not have access to that brand. Call list_brand_access to see which it can reach, or request_brand_access to ask for it."
         );
       }
-      setActiveBrandId(brandId);
+      if (!setActiveBrandId(brandId)) {
+        throw new Error("This server cannot remember another brand selection right now. Pass brandId on each call instead.");
+      }
       return {
         content: [
           {

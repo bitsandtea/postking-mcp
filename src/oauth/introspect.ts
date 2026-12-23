@@ -42,6 +42,9 @@ interface IntrospectionResponse {
 
 const CACHE_TTL_MS = 45_000;
 
+/** A hanging answer must not hold every request of a client open. */
+const INTROSPECT_TIMEOUT_MS = 10_000;
+
 /** Upper bound on cached introspections; a cache miss only costs one introspection call. */
 export const MAX_CACHE_ENTRIES = 5000;
 
@@ -151,6 +154,7 @@ export async function introspectToken(
         "x-internal-secret": secret,
       },
       body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(INTROSPECT_TIMEOUT_MS),
     });
   } catch (err) {
     const cause = err instanceof Error ? err.message : String(err);
@@ -163,11 +167,16 @@ export async function introspectToken(
   if (!res.ok) {
     throw Object.assign(
       new Error(`Introspection endpoint returned HTTP ${res.status}`),
-      { status: 401 }
+      // PostKing answers a bad token with 200 and active: false. Any other failure (busy, being
+      // deployed, wrong secret) says nothing about the token: the client must not sign in again.
+      { status: res.status === 400 ? 401 : 503 }
     );
   }
 
-  const data = (await res.json()) as IntrospectionResponse;
+  const data = (await res.json().catch(() => null)) as IntrospectionResponse | null;
+  if (typeof data?.active !== "boolean") {
+    throw Object.assign(new Error("Introspection endpoint gave no usable answer"), { status: 503 });
+  }
 
   if (!data.active) {
     throw Object.assign(new Error("Token is not active"), { status: 401 });

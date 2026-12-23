@@ -255,3 +255,104 @@ test("uploads: out-of-order chunks with default limits assemble in index order",
   const joined = [0, 1, 2].map((i) => a.chunks.get(i)).join("");
   assert.equal(joined, "AABBCC");
 });
+
+// ── Who gives up a slot ─────────────────────────────────────────────────────
+
+test("at the per-user cap an own session with only a stream open is replaced; one with a call never is", () => {
+  const t = new SessionTable<S>({ ...limits, reclaimIdleMs: 0 });
+  const now = 10_000;
+  const calling = add(t, { ...mk("a", now - 900, 1), calls: 1 });
+  const streaming = add(t, { ...mk("a", now - 800, 1), calls: 0 });
+  const res = t.admit("a", now);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.evicted.map((e) => e.id), [streaming.id]);
+  assert.ok(t.get(calling.id));
+});
+
+test("at the global cap a user without a session takes an idle slot from whoever holds the most", () => {
+  const t = new SessionTable<S>({ ...limits, perUser: 10, global: 5 });
+  const now = 10_000;
+  const busy = add(t, mk("hog", now - 900, 1));
+  const idle = add(t, mk("hog", now - 500));
+  add(t, mk("hog", now - 100));
+  const single = add(t, mk("b", now - 800));
+  add(t, mk("c", now - 700));
+  const res = t.admit("new", now);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.evicted.map((e) => e.id), [idle.id]);
+  assert.ok(t.get(busy.id) && t.get(single.id));
+});
+
+test("the reserve is kept for users who hold no session", () => {
+  const t = new SessionTable<S>({ ...limits, perUser: 10, global: 5, reserve: 2, reclaimIdleMs: 0 });
+  const now = 10_000;
+  const first = add(t, mk("a", now - 500));
+  add(t, mk("a", now - 400, 1));
+  add(t, mk("a", now - 300, 1));
+  const replaced = t.admit("a", now);
+  assert.equal(replaced.ok, true);
+  assert.deepEqual(replaced.evicted.map((e) => e.id), [first.id]);
+  add(t, mk("a", now, 1));
+  const refused = t.admit("a", now);
+  assert.equal(refused.ok === false && refused.reason, "global_limit");
+  assert.equal(t.admit("new", now).ok, true);
+});
+
+// ── Upload metadata, age and finishing ──────────────────────────────────────
+
+const named = (owner: string, name: string): U => ({ ...mkU(owner), name });
+
+test("uploads: metadata is charged to the caps and has a longest length", () => {
+  const r = new UploadRegistry<U>({ ...ulimits, maxStringChars: 80, maxMetadataChars: 90 });
+  assert.throws(() => r.add("long", named("a", "x".repeat(81))), /too long/);
+  r.add("a1", named("a", "x".repeat(70)));
+  assert.throws(() => r.add("a2", named("a", "x".repeat(40))), /too much data/); // 110 > 100 per user
+  r.add("b1", named("b", "x".repeat(70)));
+  assert.throws(() => r.add("c1", named("c", "x".repeat(20))), /server is holding too much/); // 160 > 150 global
+  const real = new UploadRegistry<U>();
+  assert.throws(() => real.add("big", named("a", "x".repeat(1_000_000))), UploadLimitError);
+});
+
+test("uploads: a full server refuses the chunk but keeps the upload, and reserves room for small owners", () => {
+  const r = new UploadRegistry<U>({ ...ulimits, reserveChars: 60, ordinaryOwnerChars: 30 });
+  const a = mkU("a");
+  const b = mkU("b");
+  r.add("a1", a);
+  r.add("b1", b);
+  r.setChunk("a1", a, 0, "x".repeat(70));
+  assert.throws(() => r.setChunk("b1", b, 0, "x".repeat(40)), /send it again/); // 110 > 150 - 60
+  assert.ok(r.get("b1", "b"), "the upload survives");
+  r.setChunk("b1", b, 0, "x".repeat(30)); // within an ordinary owner's share
+});
+
+test("uploads: expire at a maximum age whatever their activity, but not while finishing", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const r = new UploadRegistry<U>({ ...ulimits, idleMs: 1000, maxAgeMs: 2500 });
+  const a = mkU("a");
+  a.lastActivity = 0;
+  r.add("a1", a);
+  for (const at of [900, 1800, 2400]) {
+    t.mock.timers.setTime(at);
+    assert.ok(r.get("a1", "a"));
+  }
+  a.finishing = true;
+  t.mock.timers.setTime(60_000);
+  r.expireIdle();
+  assert.equal(r.size, 1);
+  a.finishing = false;
+  assert.equal(r.get("a1", "a"), undefined);
+});
+
+test("uploads: an upload being finished cannot be aborted or added to, so its buffers stay charged", () => {
+  const r = new UploadRegistry<U>({ ...ulimits, perUserCount: 1 });
+  const a = mkU("a");
+  r.add("a1", a);
+  r.setChunk("a1", a, 0, "x".repeat(70));
+  a.finishing = true;
+  assert.equal(r.delete("a1", "a"), false);
+  assert.throws(() => r.add("a2", mkU("a")), UploadLimitError);
+  assert.throws(() => r.setChunk("a1", a, 1, "y".repeat(20)), /being finished/);
+  assert.equal(r.size, 1);
+  assert.equal(r.delete("a1"), true); // the finish itself removes it
+  r.add("a2", mkU("a"));
+});

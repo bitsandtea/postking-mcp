@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer } from "../server.js";
@@ -35,6 +36,7 @@ import {
   runWithSession,
   runWithUserId,
   runWithClient,
+  runWithResponseCharge,
   oauthConfig,
   chatgptResourceUri,
   type ClientContext,
@@ -42,8 +44,9 @@ import {
 import { introspectToken, clientKeyOf, allowedBrandIdsOf } from "../oauth/introspect.js";
 import { deleteSessionState } from "../state.js";
 import { BodyError, assertContentLength, maxBodyBytes, readJsonBody, sendBodyError } from "./body.js";
-import { BodyBudget, budgetForBodyLimit, type BodyBudgetLimits } from "./bodyBudget.js";
+import { ANSWER_BUDGET, BodyBudget, budgetForBodyLimit, type BodyBudgetLimits } from "./bodyBudget.js";
 import { SessionTable, sessionLimitsFromEnv, type TrackedSession } from "./sessionTable.js";
+import { RequestHold, runWithHold, trackCalls } from "./requestHold.js";
 
 const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "../../package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { version: string };
@@ -99,10 +102,48 @@ const MCP_PATHS = new Set(["/mcp", "/mcp/lite", "/chatgpt"]);
 
 const sessions = new SessionTable<SessionEntry>(sessionLimitsFromEnv());
 
-/** How long a body stays charged when the client hangs up while its call is still running. */
-const ABANDONED_BODY_HOLD_MS = 60_000;
-/** Longer than any tool call runs. */
-const MAX_BODY_HOLD_MS = 15 * 60_000;
+/** Far longer than any tool call runs; a call or response still open then is given up on. */
+export const MAX_CALL_HOLD_MS = 30 * 60_000;
+/** A client that has not read a finished answer by then is cut off, so it cannot keep it in memory. */
+export const MAX_DRAIN_MS = 5 * 60_000;
+/** Requests one user may have running at once; far above what a client sends in parallel. */
+export const MAX_RUNNING_PER_USER = 32;
+/** A standalone stream is ended after this (or at token expiry); the client reconnects and is checked again. */
+export const MAX_STREAM_MS = 15 * 60_000;
+/** A client that has not taken the end of its stream by then is cut off. */
+const STREAM_CLOSE_GRACE_MS = 10_000;
+/** A request without a session may only be `initialize`, whose client fields are kept as long as the session. */
+export const MAX_INITIALIZE_BYTES = 64 * 1024;
+
+function isInitialize(body: unknown): boolean {
+  return (Array.isArray(body) ? body : [body]).some((message) => isInitializeRequest(message));
+}
+
+/** Ends the session's standalone stream when its time, or the token that opened it, runs out. */
+function limitStream(res: http.ServerResponse, transport: StreamableHTTPServerTransport, tokenExpiresAt: number): void {
+  const lifetime = Math.max(1000, Math.min(MAX_STREAM_MS, tokenExpiresAt - Date.now()));
+  let timer = setTimeout(() => {
+    transport.closeStandaloneSSEStream();
+    timer = setTimeout(() => res.destroy(), STREAM_CLOSE_GRACE_MS);
+    timer.unref?.();
+  }, lifetime);
+  timer.unref?.();
+  res.once("close", () => clearTimeout(timer));
+}
+
+function sendNotInitialized(res: http.ServerResponse): void {
+  res.writeHead(400, {
+    "content-type": "application/json",
+    "access-control-allow-origin": "*",
+  });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Bad Request: Server not initialized" },
+      id: null,
+    })
+  );
+}
 
 function closeEvicted(entries: SessionEntry[]): void {
   for (const e of entries) {
@@ -177,11 +218,15 @@ export interface HttpTransportOptions {
   port: number;
   healthPath?: string;
   bodyBudget?: BodyBudgetLimits;
+  answerBudget?: BodyBudgetLimits;
+  drainMs?: number;
 }
 
 export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> {
   const { port, healthPath = "/health" } = opts;
   const bodies = new BodyBudget(opts.bodyBudget ?? budgetForBodyLimit(maxBodyBytes()));
+  const answers = new BodyBudget(opts.answerBudget ?? ANSWER_BUDGET);
+  const running = new Map<string, number>();
 
   const httpServer = http.createServer(async (req, res) => {
     try {
@@ -290,10 +335,12 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
 
       // Validate the token via introspection (cached 45 s).
       let userId: string | null = null;
+      let tokenExpiresAt = Number.POSITIVE_INFINITY;
       let client: ClientContext;
       try {
         const introspection = await introspectToken(token, { resource });
         userId = introspection.sub || null;
+        tokenExpiresAt = introspection.exp * 1000;
         client = {
           clientKey: clientKeyOf(token, introspection),
           allowedBrandIds: allowedBrandIdsOf(introspection),
@@ -337,18 +384,49 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
         return;
       }
 
+      // Only an `initialize` POST may open a session.
+      const creating = !entry;
+      if (creating && req.method !== "POST") {
+        sendNotInitialized(res);
+        return;
+      }
+
       // Read the (size-capped) body before any session is created, so a rejected body costs no session.
       if (res.destroyed) return; // hung up during introspection: "close" will not fire again
-      const lease = bodies.open(userId ?? "");
-      let dispatched = false;
-      // A client that never reads its answer must not hold its share for good.
-      const holdLimit = setTimeout(() => lease.release(), MAX_BODY_HOLD_MS).unref();
-      res.once("close", () => {
-        clearTimeout(holdLimit);
-        if (dispatched && !res.writableFinished) setTimeout(() => lease.release(), ABANDONED_BODY_HOLD_MS).unref();
-        else lease.release();
+      const userKey = userId ?? "";
+      const counted = req.method === "POST";
+      if (counted && (running.get(userKey) ?? 0) >= MAX_RUNNING_PER_USER) {
+        throw new BodyError(429, -32000, "Too many requests at once. Wait for one to finish, then retry.");
+      }
+      const lease = bodies.open(userKey);
+      const answerLease = answers.open(userKey);
+      // A GET carries no call; its stream has its own lifetime below.
+      const hold =
+        req.method === "GET" ? new RequestHold() : new RequestHold(MAX_CALL_HOLD_MS, () => res.destroy(), opts.drainMs ?? MAX_DRAIN_MS);
+      if (counted) running.set(userKey, (running.get(userKey) ?? 0) + 1);
+      hold.onSettled(() => {
+        lease.release();
+        answerLease.release();
+        if (!counted) return;
+        const left = (running.get(userKey) ?? 1) - 1;
+        if (left > 0) running.set(userKey, left);
+        else running.delete(userKey);
       });
-      const body = req.method === "POST" ? await readJsonBody(req, maxBodyBytes(), lease) : undefined;
+      let answerBytes = 0;
+      const chargeAnswer = (bytes: number) => {
+        answerBytes += bytes;
+        // A call that outlives its request's hold has nothing left to give back.
+        if (!hold.isSettled) answerLease.grow(answerBytes);
+      };
+      res.once("close", () => hold.responseClosed());
+      const bodyLimit = creating ? Math.min(MAX_INITIALIZE_BYTES, maxBodyBytes()) : maxBodyBytes();
+      const body = req.method === "POST" ? await readJsonBody(req, bodyLimit, lease) : undefined;
+
+      if (creating && !isInitialize(body)) {
+        sendNotInitialized(res);
+        return;
+      }
+      if (res.destroyed) return; // hung up while sending: nothing may run uncounted
 
       if (!entry) {
         const admission = sessions.admit(userId, Date.now(), client.clientKey);
@@ -368,6 +446,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
           sessionIdGenerator: () => newSessionId,
         });
         const server = createServer(token, { lite, chatgpt });
+        trackCalls(server);
         entry = {
           transport,
           server,
@@ -378,6 +457,7 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
           clientKey: client.clientKey,
           lastActivity: Date.now(),
           inFlight: 0,
+          calls: 0,
         };
         // Registered before the awaited connect so concurrent requests count against the caps.
         sessions.set(newSessionId, entry);
@@ -397,25 +477,41 @@ export async function runHttp(opts: HttpTransportOptions): Promise<http.Server> 
       // on the shared session entry (a concurrent request could have replaced it).
       entry.token = token;
 
-      // Mark the session busy until the response is done so idle expiry never cuts a live request or stream.
+      // Mark the session busy until the response is done and its calls have settled,
+      // so it is never expired or reclaimed under a running call.
       const currentEntry = entry;
+      const call = req.method === "GET" ? 0 : 1;
       currentEntry.inFlight++;
+      currentEntry.calls = (currentEntry.calls ?? 0) + call;
       currentEntry.lastActivity = Date.now();
-      res.once("close", () => {
+      hold.onSettled(() => {
         currentEntry.inFlight = Math.max(0, currentEntry.inFlight - 1);
+        currentEntry.calls = Math.max(0, (currentEntry.calls ?? 0) - call);
         currentEntry.lastActivity = Date.now();
       });
+      if (req.method === "GET") limitStream(res, currentEntry.transport, tokenExpiresAt);
 
       // Bind the validated bearer AND the session ID for the duration of this
       // request so all tool calls downstream can read them without process.env.
-      dispatched = true;
-      await runWithToken(token, () =>
-        runWithSession(currentEntry.sessionId, () =>
-          runWithUserId(userId, () =>
-            runWithClient(client, () => currentEntry.transport.handleRequest(req, res, body))
+      try {
+        await runWithHold(hold, () =>
+          runWithToken(token, () =>
+            runWithSession(currentEntry.sessionId, () =>
+              runWithUserId(userId, () =>
+                runWithClient(client, () =>
+                  runWithResponseCharge(chargeAnswer, () => currentEntry.transport.handleRequest(req, res, body))
+                )
+              )
+            )
           )
-        )
-      );
+        );
+      } finally {
+        // An `initialize` the transport refused leaves no session behind.
+        if (creating && currentEntry.transport.sessionId === undefined) {
+          sessions.delete(currentEntry.sessionId);
+          closeEvicted([currentEntry]);
+        }
+      }
     } catch (err) {
       if (err instanceof BodyError) {
         sendBodyError(res, req, err);

@@ -7,6 +7,7 @@ import { detailParam, project, truncate, type Projector } from "../detail.js";
 import { derivedJobFields } from "./jobs.js";
 import { languageParam } from "../languages.js";
 import { apiPath } from "../apiPath.js";
+import { unionError } from "../inputSchemas.js";
 
 const textProjector: Projector<Record<string, unknown>> = {
   short: (result) => ({ status: "completed", wordCount: result.wordCount }),
@@ -38,7 +39,7 @@ export function registerTextTools(server: McpServer) {
         .optional()
         .describe("Goal, e.g. 'win-back email'."),
       length: z
-        .union([z.enum(["short", "medium", "long"]), z.number().min(20).max(5000)])
+        .union([z.enum(["short", "medium", "long"]), z.number().min(20).max(5000)], { error: unionError })
         .optional()
         .describe("Preset or target word count."),
       voiceProfileId: z.string().optional().describe("From list_voices."),

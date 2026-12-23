@@ -5,10 +5,11 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { api } from "../client.js";
 import { getTransport, getUserId } from "../config.js";
-import { requireBrandId } from "../state.js";
+import { isBrandId, requireBrandId } from "../state.js";
 import { classifyDirectUpload, oversizeBase64Message, uploadDirect } from "../assetUpload.js";
 import { UploadLimitError, UploadRegistry, type UploadEntry } from "../uploadRegistry.js";
 import { resolveUploadPath } from "../localFile.js";
+import { contentRefusal, isBase64Text, localFileRefusal, PUBLIC_FILE_NOTE } from "../uploadContent.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
@@ -32,7 +33,9 @@ interface PendingUpload extends UploadEntry {
   brandId?: string;
   expectedSize?: number;
   expectedSha256?: string;
-  /** True while upload_asset_finish is running, so a concurrent finish fails fast. */
+  /** Characters of the stored file details; counted in totalBufferedBytes. */
+  metaChars: number;
+  /** True while upload_asset_finish is running: no second finish, chunk or abort until it returns. */
   finishing?: boolean;
 }
 
@@ -43,6 +46,14 @@ uploads.startSweeper();
 function uploadOwner(): string {
   return getUserId() ?? "local";
 }
+
+const uploadedAsset = (a: Record<string, unknown>) => ({
+  content: [{ type: "text" as const, text: JSON.stringify({ ...slimAsset(a), note: PUBLIC_FILE_NOTE }, null, 2) }],
+});
+
+const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
+
+const beingFinished = () => refuse("This upload is already being finished. Wait for that call to return.");
 
 const unknownUpload = (uploadId: string) => ({
   content: [{ type: "text" as const, text: `Unknown or expired uploadId ${uploadId}. Call upload_asset_begin first.` }],
@@ -188,7 +199,8 @@ export function registerVisualTools(server: McpServer) {
       "For anything but small images use the chunked flow: upload_asset_begin → upload_asset_chunk (× N) → upload_asset_finish.",
       "Images and other files must be 10MB or smaller; documents (pdf, doc, docx, txt) up to 50MB via the chunked flow.",
       "Returns the new asset ID and URL.",
-    ].join(" ") : "Upload an asset to the brand library. Pass exactly one of filePath (preferred; required for video/documents) or fileBase64. Videos (mp4, webm, mov, avi, m4v; max 500MB) and documents (pdf, doc, docx, txt; max 50MB) need filePath. Images and other files max 10MB. If there is no local path and base64 is large and may truncate (remote transport), use upload_asset_begin, upload_asset_chunk, upload_asset_finish. Returns asset ID and URL.",
+      PUBLIC_FILE_NOTE,
+    ].join(" ") : "Upload an asset to the brand library. Pass exactly one of filePath (preferred; required for video/documents) or fileBase64. Videos (mp4, webm, mov, avi, m4v; max 500MB) and documents (pdf, doc, docx, txt; max 50MB) need filePath. Images and other files max 10MB. If there is no local path and base64 is large and may truncate (remote transport), use upload_asset_begin, upload_asset_chunk, upload_asset_finish. Returns asset ID and URL. Non-media files (pdf, doc, docx, txt, json, zip) are read from disk only in folders the user listed in POSTKING_UPLOAD_DIRS. " + PUBLIC_FILE_NOTE,
     {
       ...(hosted ? {} : { filePath: z.string().optional().describe("Absolute local path.") }),
       fileBase64: z.string().optional().describe(hosted ? "Base64 content of the file." : "Base64 content, when no local path."),
@@ -232,6 +244,8 @@ export function registerVisualTools(server: McpServer) {
         if (!allowed.ok) {
           return { content: [{ type: "text" as const, text: allowed.message }], isError: true };
         }
+        const refusal = await localFileRefusal(allowed.realPath, { fileName, mimeType });
+        if (refusal) return refuse(refusal);
         let buffer: Buffer;
         try {
           buffer = await readFile(allowed.realPath);
@@ -241,6 +255,8 @@ export function registerVisualTools(server: McpServer) {
             content: [{ type: "text" as const, text: `Could not read file at ${filePath}: ${reason}` }],
           };
         }
+        const mismatch = contentRefusal(allowed.realPath, buffer, mimeType);
+        if (mismatch) return refuse(mismatch);
         resolvedFileName = resolvedFileName ?? basename(filePath);
         fileSize = buffer.byteLength;
         sha256 = createHash("sha256").update(buffer).digest("hex");
@@ -278,8 +294,7 @@ export function registerVisualTools(server: McpServer) {
           ...direct,
         });
         const r = res as any;
-        const a = r?.asset ?? r;
-        return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
+        return uploadedAsset(r?.asset ?? r);
       }
       const tooBig = oversizeBase64Message(fileSize);
       if (tooBig) return { content: [{ type: "text" as const, text: tooBig }] };
@@ -294,8 +309,7 @@ export function registerVisualTools(server: McpServer) {
         fileSize,
         sha256,
       });
-      const a = data?.asset ?? data;
-      return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
+      return uploadedAsset(data?.asset ?? data);
     }
   );
 
@@ -307,8 +321,8 @@ export function registerVisualTools(server: McpServer) {
     {
       fileName: z.string().max(300).describe("With extension, e.g. logo.png."),
       fileSize: z.number().optional().describe("Decoded byte length. Recommended, detects truncation."),
-      sha256: z.string().optional().describe("Hex digest of the decoded bytes. Recommended, verifies integrity."),
-      mimeType: z.string().optional().describe("e.g. image/png"),
+      sha256: z.string().max(128).optional().describe("Hex digest of the decoded bytes. Recommended, verifies integrity."),
+      mimeType: z.string().max(200).optional().describe("e.g. image/png"),
       name: z.string().max(300).optional().describe("Display name"),
       description: z.string().max(4000).optional(),
       tags: z.array(z.string().max(100)).max(50).optional(),
@@ -316,6 +330,11 @@ export function registerVisualTools(server: McpServer) {
     },
     async ({ fileName, fileSize, sha256, mimeType, name, description, tags, brandId }) => {
       const id = requireBrandId(brandId);
+      if (!isBrandId(id)) return refuse("brandId is not a brand id. Use one from list_brands.");
+      const metaChars = [fileName, mimeType, name, description, sha256, id, ...(tags ?? [])].reduce(
+        (sum, value) => sum + (value?.length ?? 0),
+        0
+      );
       const uploadId = randomUUID();
       try {
         uploads.add(uploadId, {
@@ -330,7 +349,8 @@ export function registerVisualTools(server: McpServer) {
           chunks: new Map(),
           owner: uploadOwner(),
           lastActivity: Date.now(),
-          totalBufferedBytes: 0,
+          totalBufferedBytes: metaChars,
+          metaChars,
         });
       } catch (err) {
         if (err instanceof UploadLimitError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
@@ -358,6 +378,10 @@ export function registerVisualTools(server: McpServer) {
     async ({ uploadId, index, fileBase64Chunk }) => {
       const entry = uploads.get(uploadId, uploadOwner());
       if (!entry) return unknownUpload(uploadId);
+      if (entry.finishing) return beingFinished();
+      if (!isBase64Text(fileBase64Chunk)) {
+        return refuse("Chunk is not base64. Send only a slice of the file's base64 string, without a data: prefix.");
+      }
 
       try {
         uploads.setChunk(uploadId, entry, index, fileBase64Chunk);
@@ -368,7 +392,7 @@ export function registerVisualTools(server: McpServer) {
       const result = {
         uploadId,
         received: entry.chunks.size,
-        bufferedBase64Chars: entry.totalBufferedBytes,
+        bufferedBase64Chars: entry.totalBufferedBytes - entry.metaChars,
       };
       return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
     }
@@ -382,9 +406,7 @@ export function registerVisualTools(server: McpServer) {
     async ({ uploadId }) => {
       const entry = uploads.get(uploadId, uploadOwner());
       if (!entry) return unknownUpload(uploadId);
-      if (entry.finishing) {
-        return { content: [{ type: "text" as const, text: "This upload is already being finished. Wait for that call to return instead of calling upload_asset_finish again." }], isError: true };
-      }
+      if (entry.finishing) return beingFinished();
       entry.finishing = true;
       try {
       const total = entry.chunks.size;
@@ -458,8 +480,7 @@ export function registerVisualTools(server: McpServer) {
           ...direct,
         })) as any;
         uploads.delete(uploadId);
-        const a = res?.asset ?? res;
-        return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
+        return uploadedAsset(res?.asset ?? res);
       }
       const tooBig = oversizeBase64Message(fileSize);
       if (tooBig) {
@@ -478,8 +499,7 @@ export function registerVisualTools(server: McpServer) {
         sha256,
       });
       uploads.delete(uploadId);
-      const a = data?.asset ?? data;
-      return { content: [{ type: "text" as const, text: JSON.stringify(slimAsset(a), null, 2) }] };
+      return uploadedAsset(data?.asset ?? data);
       } finally {
         // Deleted uploads are gone; an upload kept after a retryable failure can be finished again.
         entry.finishing = false;
@@ -493,6 +513,8 @@ export function registerVisualTools(server: McpServer) {
     "Cancel a chunked asset upload in progress and discard any buffered chunks.",
     { uploadId: z.string().describe("Upload ID returned by upload_asset_begin") },
     async ({ uploadId }) => {
+      // Its bytes stay counted until finish returns.
+      if (uploads.get(uploadId, uploadOwner())?.finishing) return beingFinished();
       const found = uploads.delete(uploadId, uploadOwner());
       return {
         content: [

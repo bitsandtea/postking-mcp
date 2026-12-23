@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../../client.js";
 import { requireBrandId } from "../../state.js";
 import { apiPath } from "../../apiPath.js";
+import { unionError } from "../../inputSchemas.js";
 
 /**
  * SEO Market/Language Targeting (feature 96, widened to v2 multi-language by
@@ -70,7 +71,7 @@ export function registerSeoMarketSettingsTools(server: McpServer) {
     "Set the brand's SEO markets, the (location, language) pairs seo_generate_keywords pulls from (needed when seo_estimate_research_cost shows pairCount 0). markets = 'global' (single US/en, the default) or 1-3 pairs, only from: Germany 2276/de, France 2250/fr, Spain 2724/es, Brazil 2076/pt, US 2840/en. languageCode is DataForSEO's: no 'pt-BR', use 'pt'. Plan caps both pair count (1-3) and distinct languages (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5). Paid plan required; on payment error tell the user, don't retry. Then seo_estimate_research_cost(language), seo_generate_keywords(language).\nDropping a language that has researched keywords returns 400 with droppedLanguages: show the list to the user and stop. Resend with confirmDropLanguages only after they explicitly confirm.",
     {
       markets: z
-        .union([z.literal("global"), z.array(seoMarketObject).min(1).max(3)])
+        .union([z.literal("global"), z.array(seoMarketObject).min(1).max(3)], { error: unionError })
         .describe(
           "'global', or 1-3 allowed pairs."
         ),

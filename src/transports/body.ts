@@ -16,6 +16,7 @@
  */
 import type http from "node:http";
 import type { BodyLease } from "./bodyBudget.js";
+import { GrowingBuffer } from "../growingBuffer.js";
 
 export const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024;
 /** JSON-RPC batches are not used by MCP clients in practice; cap them anyway. */
@@ -85,8 +86,7 @@ export function readJsonBody(
       reject(err);
       return;
     }
-    const chunks: Buffer[] = [];
-    let total = 0;
+    const collected = new GrowingBuffer(limit);
     let settled = false;
 
     const tooSlow = () => fail(new BodyError(408, -32600, "Request body was not received in time. Retry, or send it in smaller parts."));
@@ -110,7 +110,7 @@ export function readJsonBody(
     };
     const onData = (chunk: Buffer | string) => {
       const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-      total += buf.length;
+      const total = collected.length + buf.length;
       if (total > limit) {
         fail(tooLarge(limit));
         return;
@@ -121,7 +121,7 @@ export function readJsonBody(
         fail(err as Error);
         return;
       }
-      chunks.push(buf);
+      collected.append(buf);
       clearTimeout(idleTimer);
       idleTimer = setTimeout(tooSlow, deadlines.idleMs);
     };
@@ -129,9 +129,9 @@ export function readJsonBody(
       if (settled) return;
       settled = true;
       cleanup();
-      if (!chunks.length) return resolve(undefined);
+      if (!collected.length) return resolve(undefined);
       try {
-        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const parsed: unknown = JSON.parse(collected.bytes().toString("utf8"));
         assertBatchSize(parsed);
         resolve(parsed);
       } catch (err) {

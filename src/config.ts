@@ -114,6 +114,19 @@ export function getClientContext(): ClientContext | null {
   return clientStore.getStore() ?? null;
 }
 
+/** Called with the size of every piece of a PostKing answer as it arrives; throws when too much is held. */
+export type ResponseCharge = (bytes: number) => void;
+
+const responseChargeStore = new AsyncLocalStorage<ResponseCharge>();
+
+export function runWithResponseCharge<T>(charge: ResponseCharge, fn: () => Promise<T> | T): Promise<T> | T {
+  return responseChargeStore.run(charge, fn);
+}
+
+export function getResponseCharge(): ResponseCharge | null {
+  return responseChargeStore.getStore() ?? null;
+}
+
 /** Per-session default token, bound at `createServer(token)` time. */
 const serverTokens = new WeakMap<McpServer, string | null>();
 

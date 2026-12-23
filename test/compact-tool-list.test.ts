@@ -63,6 +63,42 @@ describe("compactInputSchema", () => {
     });
   });
 
+  it("strips what the converter adds by itself and keeps real limits", () => {
+    const out = compactInputSchema({
+      type: "object",
+      properties: {
+        n: { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+        m: { type: "integer", minimum: 0, maximum: 500 },
+        at: { type: "string", format: "date-time", pattern: "^long$" },
+        id: { type: "string", pattern: "^[a-z]+$", description: "" },
+        map: { type: "object", propertyNames: { type: "string" }, additionalProperties: {} },
+        keyed: { type: "object", propertyNames: { type: "string", enum: ["a"] } },
+      },
+    });
+    expect(out.properties).toEqual({
+      n: { type: "integer" },
+      m: { type: "integer", minimum: 0, maximum: 500 },
+      at: { type: "string", format: "date-time" },
+      id: { type: "string", pattern: "^[a-z]+$" },
+      map: { type: "object", additionalProperties: {} },
+      keyed: { type: "object", propertyNames: { type: "string", enum: ["a"] } },
+    });
+  });
+
+  it("writes a union of literals as an enum, and marks a passthrough object with true", () => {
+    const out = compactInputSchema({
+      type: "object",
+      properties: {
+        days: { anyOf: [{ type: "number", const: 7 }, { type: "number", const: 28 }], default: 7 },
+        open: { type: "object", properties: { a: { type: "string" } }, additionalProperties: {} },
+      },
+    });
+    expect(out.properties).toEqual({
+      days: { type: "number", enum: [7, 28], default: 7 },
+      open: { type: "object", properties: { a: { type: "string" } }, additionalProperties: true },
+    });
+  });
+
   it("does not mutate its input", () => {
     const input = { $schema: "x", type: "object", properties: { brandId: { type: "string", description: "d" } } };
     const copy = structuredClone(input);

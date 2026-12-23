@@ -72,28 +72,26 @@ test("a JSON-RPC batch over the cap is refused", async () => {
   assert.equal(res.status, 400);
 });
 
-test("per-user session cap refuses the 21st session, other users are unaffected, and old sessions keep working", async () => {
+test("at the per-user cap the 21st session replaces the user's oldest, and other users are unaffected", async () => {
+  const other = await initialize("someone-else");
   const ids: string[] = [];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 21; i++) {
     const r = await initialize("capped");
     assert.equal(r.status, 200, `session ${i}`);
     ids.push(r.sessionId as string);
   }
-  const refused = await fetch(base, { method: "POST", headers: headersFor("capped"), body: initBody });
-  assert.equal(refused.status, 429);
-  assert.match(((await refused.json()) as { error: { message: string } }).error.message, /20 open sessions/);
-
-  const other = await initialize("someone-else");
-  assert.equal(other.status, 200);
-
-  // The user's earlier sessions are still live (nothing was evicted to make room).
-  const ping = await fetch(base, {
-    method: "POST",
-    headers: headersFor("capped", { "mcp-session-id": ids[0] }),
-    body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping" }),
-  });
-  assert.equal(ping.status, 200);
-  await ping.text();
+  const ping = async (user: string, id: string) => {
+    const res = await fetch(base, {
+      method: "POST",
+      headers: headersFor(user, { "mcp-session-id": id }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping" }),
+    });
+    await res.text();
+    return res.status;
+  };
+  assert.equal(await ping("capped", ids[0]), 404);
+  assert.equal(await ping("capped", ids[1]), 200);
+  assert.equal(await ping("someone-else", other.sessionId as string), 200);
 });
 
 test("an unknown session id is still a 404 (redeploy behaviour) and another user's id looks the same", async () => {

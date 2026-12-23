@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { toUrlSegment } from "../sidePageSlug.js";
+import { limitExports } from "../exportSlots.js";
 import { apiPath, apiQuery, RawApi } from "../apiPath.js";
 
 // Headless sync: a customer keeps their own site and renders static HTML from
@@ -50,7 +51,7 @@ export function registerExportTools(server: McpServer) {
       includeIds: z.boolean().default(false).describe("Also return all currently published ids per type."),
       brandId: brandIdParam,
     },
-    async ({ since, types, status, cursor, limit, includeIds, brandId }) => {
+    limitExports(async ({ since, types, status, cursor, limit, includeIds, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
         apiPath`/api/agent/v1/brands/${id}/content/changes${qs({
@@ -63,7 +64,7 @@ export function registerExportTools(server: McpServer) {
         })}`
       );
       return json(data);
-    }
+    })
   );
 
   server.tool(
@@ -77,13 +78,13 @@ export function registerExportTools(server: McpServer) {
       ifContentHash: ifContentHashParam.describe("meta.contentHash from your last export; if unchanged, returns { unchanged: true } instead of the body."),
       brandId: brandIdParam,
     },
-    async ({ id: articleId, slug, publicationId, version, ifContentHash, brandId }) => {
+    limitExports(async ({ id: articleId, slug, publicationId, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
         apiPath`/api/agent/v1/brands/${id}/export/blog-article${qs({ id: articleId, slug, publicationId, version, ifContentHash })}`
       );
       return json(data);
-    }
+    })
   );
 
   server.tool(
@@ -96,7 +97,7 @@ export function registerExportTools(server: McpServer) {
       ifContentHash: ifContentHashParam.describe("meta.contentHash from last export; if unchanged returns {unchanged:true}"),
       brandId: brandIdParam,
     },
-    async ({ landingPageSlug, sideKey, version, ifContentHash, brandId }) => {
+    limitExports(async ({ landingPageSlug, sideKey, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
         apiPath`/api/agent/v1/brands/${id}/export/side-page${qs({
@@ -107,7 +108,7 @@ export function registerExportTools(server: McpServer) {
         })}`
       );
       return json(data);
-    }
+    })
   );
 
   server.tool(
@@ -119,13 +120,13 @@ export function registerExportTools(server: McpServer) {
       ifContentHash: ifContentHashParam.describe("meta.contentHash from your last export; if unchanged returns { unchanged: true } without the body."),
       brandId: brandIdParam,
     },
-    async ({ slug, version, ifContentHash, brandId }) => {
+    limitExports(async ({ slug, version, ifContentHash, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(
         apiPath`/api/agent/v1/brands/${id}/export/landing-page${qs({ slug, version, ifContentHash })}`
       );
       return json(data);
-    }
+    })
   );
 
   server.tool(
@@ -135,10 +136,10 @@ export function registerExportTools(server: McpServer) {
       landingPageSlug: z.string().optional().describe("Limit landing pages to this slug."),
       brandId: brandIdParam,
     },
-    async ({ landingPageSlug, brandId }) => {
+    limitExports(async ({ landingPageSlug, brandId }) => {
       const id = requireBrandId(brandId);
       const data = await api.get<unknown>(apiPath`/api/agent/v1/brands/${id}/export/site-index${qs({ landingPageSlug })}`);
       return json(data);
-    }
+    })
   );
 }

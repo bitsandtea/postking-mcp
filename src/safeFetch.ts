@@ -8,7 +8,12 @@
  *
  * What it guards against, and how:
  *   - Loopback/private/link-local/metadata addresses (`net.BlockList`,
- *     checked against every DNS-resolved candidate, not just the first).
+ *     checked against every DNS-resolved candidate, not just the first),
+ *     plus every address of this host's own network interfaces.
+ *   - Other services on a public address: only ports 80 and 443.
+ *   - Slow name servers — names are resolved with c-ares (`dns.Resolver`,
+ *     short timeout), never `dns.lookup`, so caller-supplied names cannot
+ *     occupy the thread pool the rest of the process resolves through.
  *   - Bracketed IPv6 literals (`[::1]`) and IPv4-mapped IPv6 (`::ffff:127.0.0.1`)
  *     — `URL#hostname` keeps the brackets, so they're stripped before
  *     validation; `net.BlockList` already compares mapped addresses against
@@ -19,7 +24,7 @@
  *     `localhost.` with its trailing dot) — validated post-lookup, not by
  *     pattern-matching the hostname string.
  *   - DNS rebinding (TOCTOU between the check and the connect) — resolution
- *     happens once via `dns.lookup`, every candidate address is validated,
+ *     happens once, every candidate address is validated,
  *     and the request's `lookup` option is pinned to the one address we
  *     checked, so the OS never re-resolves at connect time.
  *   - Redirects to an internal address — the underlying `http`/`https`
@@ -34,9 +39,11 @@
  *     arrived.
  */
 import { BlockList, isIP } from "node:net";
-import { lookup as dnsLookup } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
+import { networkInterfaces } from "node:os";
 import * as http from "node:http";
 import * as https from "node:https";
+import { GrowingBuffer } from "./growingBuffer.js";
 
 export class SafeFetchError extends Error {
   constructor(message: string) {
@@ -125,6 +132,10 @@ function buildPrivateBlockList(): BlockList {
   bl.addSubnet("fe80::", 10, "ipv6");
   bl.addSubnet("ff00::", 8, "ipv6");
   bl.addSubnet("64:ff9b::", 96, "ipv6"); // NAT64 well-known prefix
+  bl.addSubnet("64:ff9b:1::", 48, "ipv6"); // NAT64 local-use prefix
+  bl.addSubnet("2002::", 16, "ipv6"); // 6to4, which embeds an IPv4 address
+  bl.addSubnet("fec0::", 10, "ipv6"); // former site-local
+  bl.addSubnet("::", 96, "ipv6"); // IPv4-compatible
   return bl;
 }
 
@@ -145,14 +156,24 @@ function extractIPv4Mapped(address: string): string | null {
   return null;
 }
 
-function isBlockedAddress(address: string, family: 4 | 6): boolean {
-  const kind = family === 4 ? "ipv4" : "ipv6";
-  if (PRIVATE_BLOCK_LIST.check(address, kind)) return true;
-  if (family === 6) {
-    const mapped = extractIPv4Mapped(address);
-    if (mapped && PRIVATE_BLOCK_LIST.check(mapped, "ipv4")) return true;
+/** This host's own addresses, public ones included. Read per resolution because interfaces can change. */
+function buildOwnAddressBlockList(): BlockList {
+  const bl = new BlockList();
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      const family = isIP(entry.address);
+      if (family !== 0) bl.addAddress(entry.address, family === 4 ? "ipv4" : "ipv6");
+    }
   }
-  return false;
+  return bl;
+}
+
+function isBlockedAddress(address: string, family: 4 | 6, ownAddresses: BlockList): boolean {
+  const kind = family === 4 ? "ipv4" : "ipv6";
+  const mapped = family === 6 ? extractIPv4Mapped(address) : null;
+  return [PRIVATE_BLOCK_LIST, ownAddresses].some(
+    (list) => list.check(address, kind) || (mapped !== null && list.check(mapped, "ipv4"))
+  );
 }
 
 /** Strips a bracketed-IPv6 host down to the literal, and drops a trailing FQDN dot. */
@@ -168,6 +189,21 @@ interface ResolvedTarget {
   family: 4 | 6;
 }
 
+const DNS_TIMEOUT_MS = 3_000;
+const DNS_TRIES = 2;
+/** Real names have a handful; a DNS answer can hold thousands. */
+const MAX_ADDRESSES_PER_NAME = 64;
+
+/** A and AAAA answers over the network (c-ares); the hosts file and the libuv thread pool are not used. */
+async function lookupAll(hostname: string): Promise<ResolvedTarget[]> {
+  const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES });
+  const [v4, v6] = await Promise.allSettled([resolver.resolve4(hostname), resolver.resolve6(hostname)]);
+  const found: ResolvedTarget[] = [];
+  if (v4.status === "fulfilled") found.push(...v4.value.map((address) => ({ address, family: 4 as const })));
+  if (v6.status === "fulfilled") found.push(...v6.value.map((address) => ({ address, family: 6 as const })));
+  return found;
+}
+
 /**
  * Resolves `hostname` to every candidate address and throws unless ALL of
  * them are public. A literal IP is validated directly (no DNS lookup, so
@@ -179,23 +215,32 @@ async function resolveValidated(hostname: string): Promise<ResolvedTarget[]> {
   if (literalFamily !== 0) {
     candidates = [{ address: hostname, family: literalFamily as 4 | 6 }];
   } else {
-    const looked = await dnsLookup(hostname, { all: true });
-    if (looked.length === 0) {
+    candidates = await lookupAll(hostname);
+    if (candidates.length === 0) {
       throw new SafeFetchError(`DNS lookup for "${hostname}" returned no addresses`);
     }
-    candidates = looked.map((r) => ({ address: r.address, family: r.family as 4 | 6 }));
+    if (candidates.length > MAX_ADDRESSES_PER_NAME) {
+      throw new SafeFetchError(`refused: "${hostname}" resolves to more than ${MAX_ADDRESSES_PER_NAME} addresses`);
+    }
   }
+  const ownAddresses = buildOwnAddressBlockList();
   for (const c of candidates) {
-    if (isBlockedAddress(c.address, c.family)) {
+    if (isBlockedAddress(c.address, c.family, ownAddresses)) {
       throw new SafeFetchError(`refused: "${hostname}" resolves to non-public address ${c.address}`);
     }
   }
   return candidates;
 }
 
-function validateScheme(urlObj: URL): void {
+/** `URL#port` is empty for the scheme's default port. */
+const ALLOWED_PORTS = new Set(["", "80", "443"]);
+
+function validateSchemeAndPort(urlObj: URL): void {
   if (urlObj.protocol !== "http:" && urlObj.protocol !== "https:") {
     throw new SafeFetchError(`refused non-http(s) URL scheme "${urlObj.protocol}"`);
+  }
+  if (!ALLOWED_PORTS.has(urlObj.port)) {
+    throw new SafeFetchError(`refused port ${urlObj.port}: only ports 80 and 443 can be fetched`);
   }
 }
 
@@ -330,7 +375,7 @@ function readBodyWithCap(
   budget: ByteBudget | undefined
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
+    const collected = new GrowingBuffer(maxBodyBytes);
     let received = 0;
     let settled = false;
 
@@ -353,15 +398,16 @@ function readBodyWithCap(
         fail(new SafeFetchError("response body exceeds the shared byte budget for this operation"));
         return;
       }
-      chunks.push(chunk);
+      collected.append(chunk);
     });
     res.on("end", () => {
       if (settled) return;
       settled = true;
-      resolve(Buffer.concat(chunks));
+      resolve(collected.bytes());
     });
     res.on("error", fail);
     req.on("error", fail);
+    res.on("close", () => fail(new SafeFetchError("connection closed before the response body ended")));
   });
 }
 
@@ -373,7 +419,7 @@ async function performHop(
   budget: ByteBudget | undefined,
   deadline: Deadline
 ): Promise<HopResult> {
-  validateScheme(urlObj);
+  validateSchemeAndPort(urlObj);
   const hostname = normalizeHost(urlObj.hostname);
   const targets = await withDeadline(resolveValidated(hostname), deadline, `DNS resolution for "${hostname}" timed out`);
   const target = targets[0];
@@ -382,14 +428,24 @@ async function performHop(
   const unsubscribeTimeout = deadline.onExpire(() => req.destroy(new SafeFetchError("request timed out")));
 
   try {
-    const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    // Both waits below are also raced against the deadline, so they settle whatever the socket does.
+    const response = new Promise<http.IncomingMessage>((resolve, reject) => {
       req.on("response", resolve);
       req.on("error", reject);
+      req.on("upgrade", (switched, socket) => {
+        socket.destroy();
+        reject(new SafeFetchError(`refused: server answered ${switched.statusCode} and switched protocols`));
+      });
+      // After a 'response' this is a no-op, because the promise is already resolved.
+      req.on("close", () => reject(new SafeFetchError("connection closed without a response")));
       req.end();
     });
+    const res = await withDeadline(response, deadline, "request timed out");
 
     if (res.statusCode && REDIRECT_STATUSES.has(res.statusCode) && res.headers.location) {
-      res.resume(); // discard any body on a redirect
+      // The redirect's body is never read; closing the connection stops it.
+      res.destroy();
+      req.destroy();
       const nextUrl = new URL(res.headers.location, urlObj);
       return { kind: "redirect", location: nextUrl };
     }
@@ -405,7 +461,7 @@ async function performHop(
       }
     }
 
-    const body = await readBodyWithCap(req, res, maxBodyBytes, budget);
+    const body = await withDeadline(readBodyWithCap(req, res, maxBodyBytes, budget), deadline, "request timed out");
     return { kind: "success", status: res.statusCode ?? 0, headers: res.headers, body, url: urlObj.toString() };
   } finally {
     unsubscribeTimeout();

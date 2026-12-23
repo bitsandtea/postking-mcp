@@ -8,6 +8,7 @@ import { detailParam, project, projectList, type Projector } from "../detail.js"
 import { generateSessionUrl, postDetailUrl, visualEditorUrl } from "../links.js";
 import { languageParam } from "../languages.js";
 import { apiPath, apiQuery } from "../apiPath.js";
+import { isoDateTime } from "../inputSchemas.js";
 
 const PLATFORMS = ["x", "linkedin", "instagram", "threads", "facebook"] as const;
 
@@ -329,9 +330,7 @@ export function registerPostTools(server: McpServer) {
       platforms: z
         .array(z.enum(PLATFORMS)),
       content: z.string(),
-      scheduledAt: z
-        .string()
-        .datetime()
+      scheduledAt: isoDateTime()
         .optional()
         .describe("ISO 8601 UTC to schedule on save, e.g. 2026-03-11T09:00:00Z"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
@@ -372,10 +371,10 @@ export function registerPostTools(server: McpServer) {
       platform: z.enum(PLATFORMS).optional(),
       limit: z.number().min(1).max(100).optional().default(10),
       offset: z.number().int().min(0).optional(),
-      from: z.string().datetime().optional().describe("Scheduled/published at or after. UTC ending in Z only (offsets rejected), e.g. 2026-03-11T00:00:00Z."),
-      to: z.string().datetime().optional().describe("Scheduled/published at or before. UTC ending in Z only."),
-      createdFrom: z.string().datetime({ offset: true }).optional().describe("Created at or after. ISO 8601, Z or numeric offset."),
-      createdTo: z.string().datetime({ offset: true }).optional().describe("Created at or before. ISO 8601, Z or numeric offset."),
+      from: isoDateTime().optional().describe("Scheduled/published at or after. UTC ending in Z only (offsets rejected), e.g. 2026-03-11T00:00:00Z."),
+      to: isoDateTime().optional().describe("Scheduled/published at or before. UTC ending in Z only."),
+      createdFrom: isoDateTime({ offset: true }).optional().describe("Created at or after. ISO 8601, Z or numeric offset."),
+      createdTo: isoDateTime({ offset: true }).optional().describe("Created at or before. ISO 8601, Z or numeric offset."),
       sort: z.enum(["engagementRate", "impressions", "reactions"]).optional().describe("Rank published posts by metric, descending (default newest first). Returns published only: don't combine with a status other than posted. No blogs. Ranks newest 1000 matches."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
       detail: detailParam("short"),
@@ -456,7 +455,7 @@ export function registerPostTools(server: McpServer) {
     "Approve a draft post and schedule it at a future time. A Reddit draft whose check is needs_review or blocked is not approved and returns CHECK_OVERRIDE_REQUIRED with reasons. Do NOT retry with override=true unless the user explicitly says to approve that draft anyway.",
     {
       postId: z.string(),
-      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC, e.g. 2026-03-11T09:00:00Z"),
+      scheduledAt: isoDateTime().describe("Future ISO 8601 UTC, e.g. 2026-03-11T09:00:00Z"),
       timezone: z.string().optional().describe("User's IANA timezone, e.g. 'America/New_York'"),
       override: z.boolean().optional().describe("Only for a failed-check Reddit draft, on the user's explicit request."),
     },
@@ -509,7 +508,7 @@ export function registerPostTools(server: McpServer) {
     "Move a scheduled post to a new time.",
     {
       postId: z.string(),
-      scheduledAt: z.string().datetime().describe("Future ISO 8601 UTC datetime"),
+      scheduledAt: isoDateTime().describe("Future ISO 8601 UTC datetime"),
     },
     async ({ postId, scheduledAt }) => {
       const data = await api.patch<Record<string, unknown>>(apiPath`/api/agent/v1/posts/${postId}`, { scheduledAt });
@@ -560,7 +559,7 @@ export function registerPostTools(server: McpServer) {
     "Schedule a draft or approved post for a future time; status becomes 'scheduled'. Equivalent to approve_post.",
     {
       postId: z.string(),
-      scheduledAt: z.string().datetime().describe("Future UTC time, e.g. 2026-06-01T09:00:00Z"),
+      scheduledAt: isoDateTime().describe("Future UTC time, e.g. 2026-06-01T09:00:00Z"),
       timezone: z.string().optional().describe("User timezone, e.g. 'America/New_York'"),
     },
     async ({ postId, scheduledAt, timezone }) => {
@@ -594,7 +593,7 @@ export function registerPostTools(server: McpServer) {
         .enum(["now", "scheduled", "queue"])
         .optional()
         .describe("now (default, publishes immediately), scheduled (requires scheduledAt), queue (save as draft)."),
-      scheduledAt: z.string().datetime().optional().describe("Future ISO 8601 UTC, required when postType is scheduled."),
+      scheduledAt: isoDateTime().optional().describe("Future ISO 8601 UTC, required when postType is scheduled."),
       timezone: z.string().optional().describe("e.g. 'America/New_York'"),
       postingAccountId: z.string().optional().describe("From check_social_accounts, if the brand has several X accounts. Omit for default."),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),

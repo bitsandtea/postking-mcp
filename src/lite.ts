@@ -124,10 +124,16 @@ function buildIndex(tools: Tool[]): Index {
   };
 }
 
+/** Longest search text: a sentence or two, far more than any tool name. */
+const MAX_QUERY_CHARS = 1000;
+
 function findTools(index: Index, input: Record<string, unknown>): CallToolResult {
   const { query, category, ...rest } = input;
   if (Object.keys(rest).length) return errorResult("find_tools takes only `query` and `category`.");
   if (query !== undefined && typeof query !== "string") return errorResult("`query` must be a string.");
+  if (query && query.length > MAX_QUERY_CHARS) {
+    return errorResult(`\`query\` is limited to ${MAX_QUERY_CHARS} characters. Describe the task in a few words.`);
+  }
   if (category !== undefined && !CATEGORY_NAMES.includes(category as Category)) {
     return errorResult(`Unknown category. Use one of: ${CATEGORY_NAMES.join(", ")}.`);
   }
@@ -180,6 +186,7 @@ function resolveRun(
     return { error: `${helper} takes only \`tool\` and \`args\`. Put the tool's parameters inside \`args\`.` };
   }
   if (typeof tool !== "string" || !tool) return { error: `${helper} needs \`tool\`: the name of the tool to run.` };
+  if (tool.length > MAX_QUERY_CHARS) return { error: "`tool` is not a tool name. Search with find_tools." };
   if (HELPER_NAMES.has(tool)) return { error: `A helper can't run another helper. Call ${tool} directly.` };
   if (!index.tools.has(tool)) {
     const close = index.search(tool).slice(0, FULL_MATCHES);

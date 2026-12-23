@@ -33,6 +33,18 @@ export const DEFAULT_BODY_BUDGET: BodyBudgetLimits = {
   perUserSmallBytes: MiB,
 };
 
+/** Answers from PostKing held in memory until the client has taken them. One request may add up several. */
+export const ANSWER_BUDGET: BodyBudgetLimits = {
+  totalBytes: 208 * MiB,
+  perUserBytes: 64 * MiB,
+  largeBytes: MiB,
+  totalLarge: 24,
+  perUserLarge: 8,
+  smallBytes: 64 * 1024,
+  smallReserveBytes: 16 * MiB,
+  perUserSmallBytes: 2 * MiB,
+};
+
 /** Raises the byte budgets when a larger per-request cap is configured, so one such body still fits. */
 export function budgetForBodyLimit(maxBody: number): BodyBudgetLimits {
   return {
@@ -55,7 +67,7 @@ interface Usage {
 }
 
 const userBusy = () => new BodyError(429, -32000, "Too many requests at once. Wait for one to finish, then retry.");
-const serverBusy = () => new BodyError(503, -32000, "The server is busy with other uploads. Retry in a few seconds.");
+const serverBusy = () => new BodyError(503, -32000, "The server is busy with other requests. Retry in a few seconds.");
 
 export class BodyBudget {
   private readonly total: Usage = { small: 0, bytes: 0, large: 0 };

@@ -105,11 +105,19 @@ const MESSAGE_KEY = /^(?:message|error|errors|errorMessage|progressMessage|warni
 
 const LINK_KEY = /^(?:checkout_?url|upgrade_?url|top_?up_?url|topupEndpoint|subscribeEndpoint|billingUrl)$/i;
 
+/** An address on a purchase page. Reads each word once, however many addresses it strings together. */
+function linksToPurchase(sentence: string): boolean {
+  return sentence.split(/\s+/).some((word) => {
+    const at = word.search(/https?:\/\//i);
+    return at !== -1 && /billing|checkout|pricing/i.test(word.slice(at));
+  });
+}
+
 /** Drops the sentences that sell and points at the plans page instead. */
 function plainLimit(text: string): string {
   const kept = text
     .split(/(?<=[.!?])\s+|\n+/)
-    .filter((s) => s.trim() && !SALES.test(s) && !/https?:\/\/\S*(?:billing|checkout|pricing)/i.test(s))
+    .filter((s) => s.trim() && !SALES.test(s) && !linksToPurchase(s))
     .join(" ")
     .trim();
   return `${kept || "Your plan limit has been reached."} Plan details: ${PLANS_INFO_URL}`;
@@ -139,6 +147,8 @@ function scrub(value: unknown, key: string): unknown {
 }
 
 function scrubText(text: string, isError: boolean): string {
+  // Visitor-written results are the user's own data, not a message from PostKing.
+  if (!isError && text.startsWith("The block below holds text written by website visitors.")) return text;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

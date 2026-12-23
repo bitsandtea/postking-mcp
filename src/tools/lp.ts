@@ -19,6 +19,7 @@ import { languageParam, SUPPORTED_LANGUAGE_CODES } from "../languages.js";
 import { redirectNote, redirectToParam, robotsParam, withRedirectTo, warningsNote } from "../redirect-shared.js";
 import { toUrlSegment } from "../sidePageSlug.js";
 import { jsonValue, jsonObject, buildJsonValue } from "../jsonValue.js";
+import { limitBundleImports } from "../bundleImportSlots.js";
 import { fetchBundleFiles, BundleFetchError, type BundleManifestFile } from "../bundleImport.js";
 import { apiPath, apiQuery } from "../apiPath.js";
 
@@ -518,17 +519,18 @@ export function registerLpTools(server: McpServer) {
       files: z
         .array(
           z.object({
-            path: z.string().min(1).describe("Relative to bundle root, forward slashes, no leading slash, e.g. img/home/a.webp"),
-            url: z.string().url().describe("Public URL of the file."),
+            path: z.string().min(1).max(1024).describe("Relative to bundle root, forward slashes, no leading slash, e.g. img/home/a.webp"),
+            url: z.string().url().max(4096).describe("Public URL of the file."),
           })
         )
         .min(1)
         .max(500)
         .describe("Every file in the bundle, including the entry HTML."),
-      entryPath: z.string().optional().describe("Entry HTML path (must match a files path) if several .html files are ambiguous; the error lists candidates."),
-      name: z.string().optional().describe("Name for the new page"),
+      entryPath: z.string().max(1024).optional().describe("Entry HTML path (must match a files path) if several .html files are ambiguous; the error lists candidates."),
+      name: z.string().max(300).optional().describe("Name for the new page"),
       convertExistingSlug: z
         .string()
+        .max(300)
         .optional()
         .describe("Existing page slug to overwrite instead of creating one"),
       createMissingSidePages: z
@@ -536,14 +538,13 @@ export function registerLpTools(server: McpServer) {
         .optional()
         .describe("Create side pages from the other .html files"),
     },
-    async ({ brandId, files, entryPath, name, convertExistingSlug, createMissingSidePages }) => {
-      const id = brandId ?? getActiveBrandId() ?? undefined;
-
+    limitBundleImports(async ({ brandId: id, files, entryPath, name, convertExistingSlug, createMissingSidePages }, report) => {
       let form: FormData;
       try {
         form = await fetchBundleFiles(files as BundleManifestFile[]);
       } catch (err) {
         if (err instanceof BundleFetchError) {
+          if (err.timedOut) report("timedOut");
           return {
             content: [
               {
@@ -570,6 +571,7 @@ export function registerLpTools(server: McpServer) {
         const data = await api.postMultipart<RawHtmlImportResult>(apiPath`/api/agent/v1/landing-pages/import-html-bundle`, form);
         const result: Record<string, unknown> = { landingPage: data.landingPage, report: data.report };
         if (id) result.dashboardUrl = brandDashboardUrl(id, "landing_pages");
+        report("succeeded");
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
       } catch (err) {
         if (err instanceof ApiError && err.status === 422 && err.code === "NOT_EXTRACTABLE") {
@@ -622,13 +624,13 @@ export function registerLpTools(server: McpServer) {
         }
         throw err;
       }
-    }
+    })
   );
 
   // ── View landing page ─────────────────────────────────────────────────────
   server.tool(
     "view_landing_page",
-    "Fetch a landing page. detail defaults to full: data, previewUrl (public preview) and webUrl (dashboard editor). medium: summary, sectionKeys, word counts, both URLs. short: id, slug, name, status. Section bodies and HTML only at full. distribution: hosted (PostKing serves it), self_hosted (customer's renderer on the public API) or external (their own site); see set_landing_page_distribution.",
+    "Fetch a landing page. detail defaults to full: data, previewUrl (preview link) and webUrl (dashboard editor). medium: summary, sectionKeys, word counts, both URLs. short: id, slug, name, status. Section bodies and HTML only at full. distribution: hosted (PostKing serves it), self_hosted (customer's renderer on the public API) or external (their own site); see set_landing_page_distribution.",
     {
       slug: z.string(),
       detail: detailParam("full"),
@@ -974,7 +976,7 @@ export function registerLpTools(server: McpServer) {
           "Full ordered list of section keys, including 'customHtml:<id>' for each id in content.customHtml (omitted ones go to the end)."
         ),
       sectionVisibility: z
-        .record(z.boolean())
+        .record(z.string(), z.boolean())
         .optional()
         .describe("Section key to true/false, for toggleable sections only (a subset of the order keys)."),
     },
@@ -1132,7 +1134,7 @@ export function registerLpTools(server: McpServer) {
   // ── View draft ────────────────────────────────────────────────────────────
   server.tool(
     "view_lp_draft",
-    "View the unpublished draft of a landing page. detail='full' (default) includes full versionData plus previewUrl (public GUI preview link, ?version= form); 'medium' adds sectionKeys/sectionWordCounts + previewUrl; 'short' is slug/versionId/status/name/previewUrl only.",
+    "View the unpublished draft of a landing page. detail='full' (default) includes full versionData plus previewUrl (preview link, works about 7 days); 'medium' adds sectionKeys/sectionWordCounts + previewUrl; 'short' is slug/versionId/status/name/previewUrl only.",
     {
       slug: z.string().describe("Landing page slug"),
       detail: detailParam("full"),
@@ -1156,7 +1158,7 @@ export function registerLpTools(server: McpServer) {
   // ── List versions ─────────────────────────────────────────────────────────
   server.tool(
     "list_lp_versions",
-    "List a landing page's saved versions. Each has a public previewUrl; the top-level previewUrl is the current draft. Use view_lp_version for section content.",
+    "List a landing page's saved versions. Each has a previewUrl (works about 7 days); the top-level previewUrl is the current draft. Use view_lp_version for section content.",
     {
       slug: z.string().describe("Landing page slug"),
       detail: detailParam("short"),
@@ -1186,7 +1188,7 @@ export function registerLpTools(server: McpServer) {
   // ── View version ──────────────────────────────────────────────────────────
   server.tool(
     "view_lp_version",
-    "View one landing page version. Returns previewUrl (public preview link). detail='full' gives full data; 'medium' gives section keys and word counts.",
+    "View one landing page version. Returns previewUrl (preview link, works about 7 days). detail='full' gives full data; 'medium' gives section keys and word counts.",
     {
       slug: z.string().describe("Landing page slug."),
       versionId: z.number().int().describe("From list_lp_versions."),

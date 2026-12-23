@@ -9,7 +9,7 @@ export function registerKeyTools(server: McpServer) {
   // ── List API keys ─────────────────────────────────────────────────────────
   server.tool(
     "list_api_keys",
-    "List account API keys: prefix, scope, revocation status. No raw tokens.",
+    "List account API keys: prefix, scope, revocation status. No raw tokens. A brand-limited key sees only keys limited to its brands.",
     { detail: detailParam("short") },
     async ({ detail }) => {
       const data = await api.get<any>(apiPath`/api/agent/v1/keys`);

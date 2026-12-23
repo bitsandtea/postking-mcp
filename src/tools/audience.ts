@@ -168,7 +168,7 @@ export function registerAudienceTools(server: McpServer) {
           "Section keys to edit, e.g. ['demographics'], ['painPoints'], ['positioning']. Valid keys per brand from preview_audience_edit."
         ),
       subsections: z
-        .record(z.array(z.string()))
+        .record(z.string(), z.array(z.string()))
         .optional()
         .describe("Narrow the scope: section -> subsection keys, e.g. { demographics: ['ageRange'] }."),
       brandId: brandOpt,

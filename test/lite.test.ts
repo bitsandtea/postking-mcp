@@ -125,6 +125,23 @@ describe("the lite list", () => {
   });
 });
 
+describe("overlong search text", () => {
+  it.each(["a".repeat(400_000), " 'x".repeat(130_000)])("is refused at once", async (long) => {
+    const started = performance.now();
+    const found = await call(lite, "find_tools", { query: long });
+    const ran = await call(lite, "run_read", { tool: long });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(found).toMatchObject({ isError: true, text: expect.stringContaining("limited to 1000 characters") });
+    expect(ran.isError).toBe(true);
+    expect(ran.text.length).toBeLessThan(500);
+  });
+
+  it("still takes a long sentence", async () => {
+    const { matches } = await find({ query: `schedule a post ${"for the coming week ".repeat(20)}` });
+    expect(matches.length).toBeGreaterThan(0);
+  });
+});
+
 describe("run helpers", () => {
   const runnerFor = (name: string) => {
     const a = annotationsFor(name);

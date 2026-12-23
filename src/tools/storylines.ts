@@ -5,6 +5,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { detailParam, project, projectList, truncate, type Projector } from "../detail.js";
 import { apiPath } from "../apiPath.js";
+import { isoDateTime } from "../inputSchemas.js";
 
 const brandOpt = z.string().optional().describe("Brand ID (defaults to active brand)");
 
@@ -113,9 +114,9 @@ export function registerStorylineTools(server: McpServer) {
       storylineId: z.string(),
       title: z.string().optional(),
       isLive: z.boolean().optional(),
-      storylineStartDate: z.string().datetime().optional().describe("ISO 8601"),
-      storylineEndDate: z.string().datetime().optional().describe("ISO 8601"),
-      launchDate: z.string().datetime().nullable().optional().describe("ISO 8601; null clears"),
+      storylineStartDate: isoDateTime().optional().describe("ISO 8601"),
+      storylineEndDate: isoDateTime().optional().describe("ISO 8601"),
+      launchDate: isoDateTime().nullable().optional().describe("ISO 8601; null clears"),
       brandId: brandOpt,
     },
     async ({ storylineId, title, isLive, storylineStartDate, storylineEndDate, launchDate, brandId }) => {

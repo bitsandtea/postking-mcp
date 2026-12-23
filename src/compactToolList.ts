@@ -21,16 +21,52 @@ function isAnyJsonValue(node: Json): boolean {
   return JSON_VALUE_TYPES.every((t) => types.has(t));
 }
 
+/**
+ * True for keywords the JSON-schema converter adds that tell a caller nothing:
+ * the safe-integer bounds of every `.int()`, the string-keys rule of every
+ * record, the long regex beside `format: "date-time"`, and empty descriptions.
+ */
+function isConverterNoise(node: Json, key: string, value: unknown): boolean {
+  switch (key) {
+    case "maximum":
+      return value === Number.MAX_SAFE_INTEGER;
+    case "minimum":
+      return value === Number.MIN_SAFE_INTEGER;
+    case "propertyNames":
+      return isObject(value) && value.type === "string" && Object.keys(value).length === 1;
+    case "pattern":
+      return node.format === "date-time";
+    case "description":
+      return value === "";
+    default:
+      return false;
+  }
+}
+
+/** A union of same-typed literals (`days: 7 | 28 | 90`) written as one `enum`. */
+function literalUnionAsEnum(node: Json): Json {
+  const { anyOf, ...rest } = node;
+  if (!Array.isArray(anyOf) || anyOf.length === 0) return node;
+  const type = isObject(anyOf[0]) ? anyOf[0].type : undefined;
+  const isLiteral = (b: unknown): b is Json => isObject(b) && Object.keys(b).length === 2 && b.type === type && "const" in b;
+  if (typeof type !== "string" || !anyOf.every(isLiteral)) return node;
+  return { type, enum: anyOf.map((b) => (b as Json).const), ...rest };
+}
+
 function compactNode(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(compactNode);
   if (!isObject(node)) return node;
   if (isAnyJsonValue(node)) return "description" in node ? { description: node.description } : {};
   const out: Json = {};
-  for (const [key, value] of Object.entries(node)) {
+  for (const [key, value] of Object.entries(literalUnionAsEnum(node))) {
     if (key === "$schema") continue;
     if (key === "additionalProperties" && value === false) continue;
+    if (isConverterNoise(node, key, value)) continue;
     out[key] = compactNode(value);
   }
+  // A passthrough object (named properties, any other key allowed) says so with `true`.
+  const extra = out.additionalProperties;
+  if (isObject(out.properties) && isObject(extra) && Object.keys(extra).length === 0) out.additionalProperties = true;
   return out;
 }
 

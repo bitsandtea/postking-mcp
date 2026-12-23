@@ -63,4 +63,28 @@ describe("introspectToken", () => {
     stubIntrospection({ active: true, sub: "u1", exp: nowSecs() + 600, aud: RESOURCE, token_type: "oauth" });
     await expect(introspect("oauth_c")).resolves.toMatchObject({ sub: "u1" });
   });
+
+  it.each([500, 502, 503, 429, 401, 403, 404, 408])("reports an outage (%i), not a bad token", async (status) => {
+    const introspect = await load();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status })));
+    await expect(introspect("oauth_d")).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("treats an answer that is no introspection result as an outage", async () => {
+    const introspect = await load();
+    for (const body of ["<html>Maintenance</html>", "null", "{}", '{"active":"yes"}']) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200 })));
+      await expect(introspect("oauth_f")).rejects.toMatchObject({ status: 503 });
+    }
+    stubIntrospection({ active: false });
+    await expect(introspect("oauth_f")).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("rejects the token when the endpoint refuses it, and gives the call a time limit", async () => {
+    const introspect = await load();
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("", { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(introspect("oauth_e")).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+  });
 });

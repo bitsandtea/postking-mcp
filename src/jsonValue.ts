@@ -10,13 +10,11 @@ import { z } from "zod";
  * values at depth 5+) is anything accepted, so no payload that worked before is
  * rejected.
  */
-// Fresh instances per level: zod-to-json-schema turns reused schema instances into `$ref`s.
 const scalar = () => [z.string(), z.number(), z.boolean(), z.null()] as const;
 
 /**
- * Build a fresh jsonValue schema tree. Use a fresh instance whenever one tool
- * needs the schema in two places (e.g. `fields` record values AND `value`) —
- * a reused instance renders as a `$ref` with no `type`, which directory review flags.
+ * Build a jsonValue schema tree. The converter writes a reused instance out in
+ * full at each place, so no `$ref` without a `type` reaches the tool list.
  */
 export function buildJsonValue(): z.ZodType<unknown> {
   const level5: z.ZodType<unknown> = z.union([...scalar(), z.array(z.any()), z.record(z.string(), z.any())]);

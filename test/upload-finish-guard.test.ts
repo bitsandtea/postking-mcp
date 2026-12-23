@@ -128,14 +128,47 @@ test("winner failing at the network step keeps the upload so a retry can succeed
   assert.match(again.content[0].text, /Unknown or expired uploadId/);
 });
 
-test("abort during an in-flight finish removes the upload and later finishes see it gone", async () => {
+test("abort and new chunks are refused while a finish is running, so its bytes stay counted", async () => {
   const uploadId = await begin();
   let release!: (v: unknown) => void;
   mockPost(() => new Promise((r) => (release = r)));
   const first = handlers.upload_asset_finish({ uploadId });
-  await handlers.upload_asset_abort({ uploadId });
+  const abort = await handlers.upload_asset_abort({ uploadId });
+  assert.equal(abort.isError, true);
+  assert.match(abort.content[0].text, /already being finished/);
+  const chunk = await handlers.upload_asset_chunk({ uploadId, index: 0, fileBase64Chunk: chunks[0] });
+  assert.equal(chunk.isError, true);
+  // The entry still occupies one of the user's upload slots.
+  const open: string[] = [];
+  for (let i = 0; i < 4; i++) open.push(await begin());
+  const over = await handlers.upload_asset_begin({ fileName: "a.png", brandId: "b1" });
+  assert.equal(over.isError, true);
   release({ asset: { id: "a3" } });
-  await first;
+  assert.match((await first).content[0].text, /"id": "a3"/);
+  for (const id of open) await handlers.upload_asset_abort({ uploadId: id });
   const res = await handlers.upload_asset_finish({ uploadId });
   assert.match(res.content[0].text, /Unknown or expired uploadId/);
+});
+
+test("chunks must be base64, checked quickly on large input", async () => {
+  const uploadId = await begin();
+  const big = "A".repeat(8 * 1024 * 1024);
+  for (const bad of ["data:image/png;base64,AAAA", "\u4e2d".repeat(1000), big + "!"]) {
+    const res = await handlers.upload_asset_chunk({ uploadId, index: 2, fileBase64Chunk: bad });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /not base64/);
+  }
+  const started = Date.now();
+  const ok = await handlers.upload_asset_chunk({ uploadId, index: 2, fileBase64Chunk: `${big}\r\n` });
+  assert.equal(ok.isError, undefined);
+  assert.ok(Date.now() - started < 2000);
+  await handlers.upload_asset_abort({ uploadId });
+});
+
+test("an upload's brand id must look like one, and the answer says the file is public", async () => {
+  const bad = await handlers.upload_asset_begin({ fileName: "a.png", brandId: "x".repeat(100_000) });
+  assert.equal(bad.isError, true);
+  const uploadId = await begin();
+  mockPost(async () => ({ asset: { id: "a4" } }));
+  assert.match((await handlers.upload_asset_finish({ uploadId })).content[0].text, /public/);
 });

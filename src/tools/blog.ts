@@ -8,6 +8,7 @@ import { languageParam, SUPPORTED_LANGUAGE_CODES } from "../languages.js";
 import { isCannibalizationGuardError, cannibalizationGuardResult } from "../cannibalizationGuard.js";
 import { blogCtaEntryShape } from "./blog-ctas.js";
 import { apiPath, apiQuery } from "../apiPath.js";
+import { isoDateTime } from "../inputSchemas.js";
 
 // LIST tools must never carry article bodies — full bodies overflow small MCP clients.
 const HEAVY_ARTICLE_KEYS = ["postText", "postContent", "postContentHtml", "postContentHTML", "postContentMarkdown", "content", "body", "postBody", "bodyHtml"];
@@ -671,7 +672,7 @@ export function registerBlogTools(server: McpServer) {
         .describe("Partial patch of the end CTA; omitted fields keep their values."),
       sidePageInfo: z
         .object({
-          id: z.string().nullable().optional().describe("From list_side_pages."),
+          id: z.string().nullable().optional().describe("A side page of this brand, from list_side_pages."),
           name: z.string().optional(),
           slug: z.string().optional(),
           header: z.string().optional(),
@@ -688,7 +689,7 @@ export function registerBlogTools(server: McpServer) {
         .array(blogCtaEntryShape)
         .optional()
         .describe(
-          "Full replace of ALL CTAs. At most one end anchor; after_h2 indices unique. [] clears all. For one CTA prefer blog_cta_update/add/delete."
+          "Full replace of ALL CTAs. At most one end anchor; after_h2 indices unique. [] clears all. For one CTA prefer blog_cta_update/add/delete. sidePageId must be a side page of this brand."
         ),
       slug: z
         .string()
@@ -757,7 +758,7 @@ export function registerBlogTools(server: McpServer) {
     "Schedule an existing blog article to auto-publish later. At that time it publishes to the PostKing blog and auto-pushes to connected external platforms flagged autoPublish. To publish now, use update_blog_article with status='published'.",
     {
       articleId: z.string(),
-      scheduledAt: z.string().datetime().describe("Future time, e.g. 2026-07-10T14:30:00Z"),
+      scheduledAt: isoDateTime().describe("Future time, e.g. 2026-07-10T14:30:00Z"),
       brandId: z.string().optional().describe("Brand ID (uses active brand if omitted)"),
     },
     async ({ articleId, scheduledAt, brandId }) => {

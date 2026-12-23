@@ -1,4 +1,4 @@
-import { config, oauthConfig, getTokenWithSource, notLoggedInMessage } from "./config.js";
+import { config, oauthConfig, getResponseCharge, getTokenWithSource, notLoggedInMessage } from "./config.js";
 import { PendingEmailConfirmation, isPendingAccepted } from "./pendingConfirmation.js";
 import { deleteToken } from "./auth.js";
 import { apiFetch } from "./apiFetch.js";
@@ -99,6 +99,34 @@ async function doFetch(
   }
 }
 
+/** Well above the largest real answer, a raw-HTML landing page export of a few MB. */
+export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+/** Reads and parses a JSON answer, counting the bytes as they arrive. */
+export async function readJson(res: Response, limit = MAX_RESPONSE_BYTES): Promise<unknown> {
+  if (!res.body) return res.json();
+  const charge = getResponseCharge();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        throw new ApiError(413, "PostKing's answer is too large to return here. Ask for fewer items or a shorter detail level.");
+      }
+      charge?.(value.byteLength);
+      parts.push(value);
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  }
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(parts)));
+}
+
 async function handleResponse<T>(
   res: Response,
   method: string,
@@ -110,7 +138,7 @@ async function handleResponse<T>(
     let message = `HTTP ${res.status}`;
     let envelope: AgentErrorEnvelope | undefined;
     try {
-      const json = (await res.json()) as
+      const json = (await readJson(res)) as
         | { error?: AgentErrorEnvelope | string; message?: string }
         | undefined;
       if (json && typeof json.error === "object" && json.error !== null) {
@@ -225,7 +253,7 @@ async function handleResponse<T>(
   log("api", "← " + method + " " + path + " " + res.status + " (" + ms + "ms)");
 
   if (res.status === 204) return {} as T;
-  const data = (await res.json()) as unknown;
+  const data = await readJson(res);
   if (res.status === 202 && isPendingAccepted(data)) {
     // Email-confirmed delete: nothing deleted yet. Surfaced as a normal tool
     // result by the wrapper in server.ts, never as an error.

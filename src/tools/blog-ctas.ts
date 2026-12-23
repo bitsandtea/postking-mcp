@@ -5,6 +5,7 @@ import { api } from "../client.js";
 import { requireBrandId } from "../state.js";
 import { ctaRelParam } from "../redirect-shared.js";
 import { apiPath } from "../apiPath.js";
+import { unionError } from "../inputSchemas.js";
 
 /**
  * Per-CTA tools for a blog article's `ctas[]` list (feature 106 Workstream C
@@ -28,7 +29,7 @@ const CTA_STYLES = ["strong", "light"] as const;
 const ctaAnchorShape = z.union([
   z.object({ type: z.literal("end") }).strict(),
   z.object({ type: z.literal("after_h2"), index: z.number().int().min(0) }).strict(),
-]);
+], { error: unionError });
 type CtaAnchor = { type: "end" } | { type: "after_h2"; index: number };
 
 /**

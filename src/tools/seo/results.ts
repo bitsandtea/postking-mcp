@@ -6,6 +6,7 @@ import { detailParam, projectList, type Projector } from "../../detail.js";
 import { brandDashboardUrl } from "../../links.js";
 import { SUPPORTED_LANGUAGE_CODES } from "../../languages.js";
 import { apiPath, apiQuery } from "../../apiPath.js";
+import { unionError } from "../../inputSchemas.js";
 
 /**
  * SEO / GEO flow — generated results listing, gap/competitor audits, and
@@ -261,7 +262,7 @@ export function registerSeoResultsTools(server: McpServer) {
         .union([
           z.array(z.string().min(1)).min(1).max(50),
           z.literal("all"),
-        ])
+        ], { error: unionError })
         .describe(`Up to 50 blog ids, or "all".`),
       overwriteExisting: z
         .boolean()
