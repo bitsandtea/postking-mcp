@@ -70,6 +70,7 @@ import { registerSocialPerformanceTools } from "./tools/social-performance.js";
 import { registerAiVisibilityProbeTools } from "./tools/ai-visibility-probe.js";
 import { registerReplyDraftTools } from "./tools/reply-drafts.js";
 import { registerAgentUpdateTools } from "./tools/agent-updates.js";
+import { registerContentHandoffTools } from "./tools/content-handoff.js";
 import { registerBrandToolsTools } from "./tools/brand-tools.js";
 import { registerExportTools } from "./tools/export.js";
 import { registerSiteCheckTools } from "./tools/site-check.js";
@@ -301,6 +302,7 @@ export function createServer(
   registerAiVisibilityProbeTools(server);
   registerReplyDraftTools(server);
   registerAgentUpdateTools(server);
+  registerContentHandoffTools(server);
   registerBrandToolsTools(server);
   registerExportTools(server);
   registerSiteCheckTools(server);

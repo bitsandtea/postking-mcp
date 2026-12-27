@@ -179,10 +179,11 @@ export const CATEGORIES = {
     ],
   },
   sync: {
-    covers: "Export content to external sites, agent updates",
+    covers: "Export content to external sites, handoff queue, agent updates",
     tools: [
       "list_content_changes", "export_blog_article", "export_side_page", "export_landing_page",
       "export_site_index", "agent_updates_list", "agent_update_get", "agent_update_reply",
+      "handoff_list", "handoff_mark",
     ],
   },
   account: {

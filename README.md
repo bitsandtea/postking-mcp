@@ -508,6 +508,14 @@ _For websites hosted outside PostKing. The PostKing team adds a change request f
 | `agent_update_get` | One update with its full markdown and earlier replies |
 | `agent_update_reply` | Send a `reply` (up to 20,000 chars); returns the state PostKing decided and why |
 
+### Content handoff
+_For websites hosted outside PostKing (publication hosting mode `external`, or landing page distribution `external`). `handoff_list` shows what still has to be added, updated or removed; the client's agent exports each item (`export_blog_article` / `export_side_page` / `export_landing_page`), puts it on the site, checks it is live, then reports with `handoff_mark`. Publishing in PostKing is unchanged; this only records what reached the site._
+
+| Tool | Description |
+|------|-------------|
+| `handoff_list` | Queued items (add / update / remove), oldest change first, with the next step; optional `types`, `limit` (default 25, max 100) |
+| `handoff_mark` | Report 1-100 items as done, failed, skipped or removed. `contentHash` is required for done, `note` for failed; results are per item |
+
 ### Dashboard
 | Tool | Description |
 |------|-------------|

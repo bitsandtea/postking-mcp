@@ -363,6 +363,8 @@
 "export_side_page": {"type":"object","properties":{"landingPageSlug":{"type":"string"},"sideKey":{"type":"string"},"version":{"type":"string","enum":["published","draft"],"default":"published"},"ifContentHash":{"type":"string"},"brandId":{"type":"string"}},"required":["landingPageSlug","sideKey"]},
 "export_landing_page": {"type":"object","properties":{"slug":{"type":"string"},"version":{"type":"string","enum":["published","draft"],"default":"published"},"ifContentHash":{"type":"string"},"brandId":{"type":"string"}},"required":["slug"]},
 "export_site_index": {"type":"object","properties":{"landingPageSlug":{"type":"string"},"brandId":{"type":"string"}}},
+"handoff_list": {"type":"object","properties":{"types":{"minItems":1,"type":"array","items":{"type":"string","enum":["blog_article","side_page","landing_page"]}},"limit":{"type":"integer","minimum":1,"maximum":100},"brandId":{"type":"string"}}},
+"handoff_mark": {"type":"object","properties":{"items":{"minItems":1,"maxItems":100,"type":"array","items":{"type":"object","properties":{"type":{"type":"string","enum":["blog_article","side_page","landing_page"]},"id":{"type":"string","minLength":1},"status":{"type":"string","enum":["done","failed","skipped","removed"]},"contentHash":{"type":"string","minLength":1},"liveUrl":{"type":"string","pattern":"^https?:\\/\\/"},"note":{"type":"string","maxLength":2000}},"required":["type","id","status"]}},"brandId":{"type":"string"}},"required":["items"]},
 "site_check_start": {"type":"object","properties":{"brandId":{"type":"string"}}},
 "site_check_status": {"type":"object","properties":{"brandId":{"type":"string"}}}
 }

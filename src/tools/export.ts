@@ -9,7 +9,8 @@ import { apiPath, apiQuery, RawApi } from "../apiPath.js";
 // Headless sync: a customer keeps their own site and renders static HTML from
 // PostKing content. Loop: list_content_changes(since=lastServerTime) -> export
 // each changed item -> store serverTime. Export payloads are returned whole;
-// they are never truncated.
+// they are never truncated. handoff_list (content-handoff.ts) says which items
+// are still waiting to reach the site, and handoff_mark records the delivery.
 
 const versionParam = z
   .enum(["published", "draft"])
@@ -38,7 +39,7 @@ function qs(params: Record<string, string | number | boolean | undefined>): RawA
 export function registerExportTools(server: McpServer) {
   server.tool(
     "list_content_changes",
-    "Sync step 1: list published blog articles, side pages, landing pages and blog category hubs (type category) changed since a timestamp, oldest first. Call with since = last sync's serverTime, export_* each item, follow nextCursor while hasMore, then store the response's serverTime. Remove from your site rows with status unpublished, and deletion tombstones {type, id, status: deleted, previousUrls} (on since-syncs). since is inclusive; dedupe by id + updatedAt/contentHash. Occasionally call with includeIds=true and delete anything whose id isn't in publishedIds.",
+    "Sync step 1: list published blog articles, side pages, landing pages and blog category hubs (type category) changed since a timestamp, oldest first. Call with since = last sync's serverTime, export_* each item, follow nextCursor while hasMore, then store the response's serverTime. To see what still needs adding to the site and record it as delivered, use handoff_list. Remove from your site rows with status unpublished, and deletion tombstones {type, id, status: deleted, previousUrls} (on since-syncs). since is inclusive; dedupe by id + updatedAt/contentHash. Occasionally call with includeIds=true and delete anything whose id isn't in publishedIds.",
     {
       since: z.string().optional().describe("ISO-8601, previous serverTime. Omit for a full initial sync."),
       types: z
