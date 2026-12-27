@@ -118,7 +118,7 @@ export function registerSeoRoadmapTools(server: McpServer) {
         .string()
         .optional()
         .describe(
-          "DataForSEO language code. Sets the language briefs are written and stamped in when clusterIds is omitted or has several; ignored for a single clusterId (its own language wins). Omit for the brand's first SEO market language."
+          "SEO-market language code. Sets the language briefs are written and stamped in when clusterIds is omitted or has several; ignored for a single clusterId (its own language wins). Omit for the brand's first SEO market language."
         ),
       brandId: brandOpt,
     },

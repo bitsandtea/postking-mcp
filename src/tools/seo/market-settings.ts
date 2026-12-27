@@ -46,7 +46,7 @@ const seoMarketObject = z.object({
     .string()
     .min(1)
     .describe(
-      "DataForSEO code, e.g. 'de', 'pt'."
+      "SEO-market language code, e.g. 'de', 'pt'."
     ),
 });
 
@@ -68,7 +68,7 @@ export function registerSeoMarketSettingsTools(server: McpServer) {
   // ── Set market settings ───────────────────────────────────────────────────
   server.tool(
     "seo_set_market_settings",
-    "Set the brand's SEO markets, the (location, language) pairs seo_generate_keywords pulls from (needed when seo_estimate_research_cost shows pairCount 0). markets = 'global' (single US/en, the default) or 1-3 pairs, only from: Germany 2276/de, France 2250/fr, Spain 2724/es, Brazil 2076/pt, US 2840/en. languageCode is DataForSEO's: no 'pt-BR', use 'pt'. Plan caps both pair count (1-3) and distinct languages (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5). Paid plan required; on payment error tell the user, don't retry. Then seo_estimate_research_cost(language), seo_generate_keywords(language).\nDropping a language that has researched keywords returns 400 with droppedLanguages: show the list to the user and stop. Resend with confirmDropLanguages only after they explicitly confirm.",
+    "Set the brand's SEO markets, the (location, language) pairs seo_generate_keywords pulls from (needed when seo_estimate_research_cost shows pairCount 0). markets = 'global' (single US/en, the default) or 1-3 pairs, only from: Germany 2276/de, France 2250/fr, Spain 2724/es, Brazil 2076/pt, US 2840/en. languageCode is the SEO-market code: no 'pt-BR', use 'pt'. Plan caps both pair count (1-3) and distinct languages (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) all supported languages). Paid plan required; on payment error tell the user, don't retry. Then seo_estimate_research_cost(language), seo_generate_keywords(language).\nDropping a language that has researched keywords returns 400 with droppedLanguages: show the list to the user and stop. Resend with confirmDropLanguages only after they explicitly confirm.",
     {
       markets: z
         .union([z.literal("global"), z.array(seoMarketObject).min(1).max(3)], { error: unionError })
@@ -79,7 +79,7 @@ export function registerSeoMarketSettingsTools(server: McpServer) {
         .array(z.string())
         .optional()
         .describe(
-          "Language codes to drop (DataForSEO, e.g. 'en', not 'pt-BR'). Omit normally. Only after a 400 AND the user's explicit confirmation; never auto-retry with it."
+          "Language codes to drop (SEO-market codes, e.g. 'en', not 'pt-BR'). Omit normally. Only after a 400 AND the user's explicit confirmation; never auto-retry with it."
         ),
       brandId: brandOpt,
     },

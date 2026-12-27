@@ -39,7 +39,7 @@ export function registerSeoPublicationTargetTools(server: McpServer) {
         .string()
         .min(2)
         .describe(
-          "Content language, e.g. en or pt-BR (not a DataForSEO market code). Must be enabled for the brand (get_brand_languages)."
+          "Content language, e.g. en or pt-BR (not an SEO-market code). Must be enabled for the brand (get_brand_languages)."
         ),
       publicationId: z
         .string()

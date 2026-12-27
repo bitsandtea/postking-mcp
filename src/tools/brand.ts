@@ -344,7 +344,7 @@ export function registerBrandTools(server: McpServer) {
   // ── Add a brand language (110-multilingual-brand) ─────────────────────────
   server.tool(
     "add_brand_language",
-    "Enable another publishing language for the brand. Idempotent. Settings only: creates no blog, keywords or pages (next: seo_generate_keywords with language, landing-page translation tools). Fails at the plan's language cap (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) 5); tell the user to upgrade.",
+    "Enable another publishing language for the brand. Idempotent. Settings only: creates no blog, keywords or pages (next: seo_generate_keywords with language, landing-page translation tools). Fails at the plan's language cap (Trial/Legacy Growth 1, Starter (PRO) 2, Growth (ENTERPRISE) all supported languages); tell the user to upgrade.",
     {
       brandId: z.string().optional().describe("Brand ID (defaults to active brand)"),
       language: z

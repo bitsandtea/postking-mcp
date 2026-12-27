@@ -377,7 +377,7 @@ export function registerSeoBriefTools(server: McpServer) {
         .string()
         .optional()
         .describe(
-          "DataForSEO code (e.g. 'en', 'cs', not BCP-47). Only for a new cluster; ignored with clusterId. Default: brand's research language."
+          "SEO-market language code (e.g. 'en', 'cs', not BCP-47). Only for a new cluster; ignored with clusterId. Default: brand's research language."
         ),
       brandId: brandOpt,
     },
