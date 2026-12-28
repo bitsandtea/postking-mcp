@@ -101,6 +101,7 @@ export const CATEGORIES = {
       "regenerate_landing_page", "convert_landing_page_to_sections", "vibe_edit_landing_page",
       "get_vibe_edit_status", "apply_vibe_edit", "set_landing_page_section",
       "set_lp_section_layout", "set_landing_page_distribution", "connect_landing_page_domain",
+      "get_related_pages_settings", "set_related_pages_settings",
       "publish_landing_page", "delete_landing_page", "view_lp_draft", "list_lp_versions",
       "view_lp_version", "restore_lp_version", "delete_lp_version", "list_asset_slots",
       "assign_asset_to_slot", "get_landing_page_translations", "create_landing_page_translation",

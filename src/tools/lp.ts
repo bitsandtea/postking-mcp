@@ -1061,6 +1061,45 @@ export function registerLpTools(server: McpServer) {
     }
   );
 
+  // ── Related-page cards on side pages ──────────────────────────────────────
+  server.tool(
+    "get_related_pages_settings",
+    "Read which pages may appear in the related-page cards at the bottom of a landing page's side pages: exclusions, page counts per source and folder names. New pages are eligible by default.",
+    { slug: z.string().describe("Landing page slug") },
+    async ({ slug }) => {
+      const data = await api.get<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/related-pages`);
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    }
+  );
+
+  const relatedSelection = z
+    .object({
+      sources: z.array(z.enum(["articles", "features", "comparisons", "other"])).optional(),
+      folders: z.array(z.string()).optional().describe("e.g. 'subreddits' covers subreddits/saas"),
+      pages: z.array(z.string()).optional().describe("Side-page addresses, e.g. 'features/one'"),
+    })
+    .strict();
+
+  server.tool(
+    "set_related_pages_settings",
+    "Change which pages may appear in the related-page cards at the bottom of a landing page's side pages; footer and in-text links are unaffected. New pages are eligible by default. Partial update, live immediately: only what you name changes. Example: exclude={folders:['subreddits']} keeps every subreddits/... page out of the cards; include undoes an exclusion (a page stays out while its source or folder is excluded).",
+    {
+      slug: z.string().describe("Landing page slug"),
+      exclude: relatedSelection.optional().describe("Leave these out of the cards"),
+      include: relatedSelection.optional().describe("Undo earlier exclusions"),
+      reset: z.boolean().optional().describe("true clears every exclusion before exclude is applied"),
+    },
+    async ({ slug, exclude, include, reset }) => {
+      if (!exclude && !include && !reset) throw new Error("Pass exclude, include or reset.");
+      const data = await api.put<Record<string, unknown>>(apiPath`/api/agent/v1/landing-pages/${slug}/related-pages`, {
+        exclude,
+        include,
+        reset,
+      });
+      return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    }
+  );
+
   // ── Connect a domain to a landing page ────────────────────────────────────
   server.tool(
     "connect_landing_page_domain",

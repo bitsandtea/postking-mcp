@@ -9,9 +9,9 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 
 Connect Claude (Desktop, Cursor, or any MCP client) to your PostKing account and manage your entire content operation through conversation — generate posts, schedule them, repurpose URLs into social content, write and publish blog articles, generate landing pages and side pages, run SEO / GEO research and drafting, manage your asset library and weekly posting schedule, handle domains and API keys, and more.
 
-The server exposes **362 tools across 44 modules** — full parity with the `postking-cli`.
+The server exposes **364 tools across 44 modules** — full parity with the `postking-cli`.
 
-> **Transport note:** All 362 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
+> **Transport note:** All 364 tools are registered on both transports, including on the remote HTTP transport (`mcp.postking.app`). The 4 authentication tools (`login_start`, `login_complete`, `logout`, `whoami`) stay registered there too — they just explain the bearer-token model (OAuth or a `pk_live_…` API key) instead of running a device-code flow, since that transport is already authenticated before any tool call happens.
 
 ## Get connected
 
@@ -276,6 +276,8 @@ _Canonical flow: `seo_add_seeds` → `seo_generate_keywords` → `seo_categorize
 | `get_vibe_edit_status` | Poll vibe-edit session status and review the field-level `changes` diff |
 | `apply_vibe_edit` | Apply a completed vibe edit (all or a subset) to the draft as one new version |
 | `set_lp_section_layout` | Reorder and/or toggle visibility of landing page sections |
+| `get_related_pages_settings` | Read which pages may appear in the related-page cards on side pages |
+| `set_related_pages_settings` | Exclude or include sources, folders (e.g. `subreddits`) or pages from those cards |
 | `publish_landing_page` | Publish the current draft |
 | `delete_landing_page` | Permanently delete a landing page |
 | `list_lp_versions` | List historical versions of a landing page |

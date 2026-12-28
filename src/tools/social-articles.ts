@@ -99,7 +99,7 @@ export function registerSocialArticleTools(server: McpServer) {
       seoBriefId: z.string().optional().describe("From seo_list_briefs. Its keyword and outline guide the article."),
       targetKeyword: z.string().optional().describe("LinkedIn only: front-loaded in the title (becomes the URL slug)."),
       voiceProfileId: z.string().optional().describe("From list_voices."),
-      imageCount: z.number().int().min(2).max(5).optional().describe("Inline image slots (default 3), plus a cover. Images cost 30 credits each when generated."),
+      imageCount: z.number().int().min(2).max(5).optional().describe("Inline image slots (default 3), plus a cover. Images cost 20 credits each when generated."),
       language: languageParam("Output language. Omit for the brand's language."),
       brandId: brandOpt,
     },
