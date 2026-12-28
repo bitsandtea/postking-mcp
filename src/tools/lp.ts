@@ -695,7 +695,7 @@ export function registerLpTools(server: McpServer) {
   // ── Convert raw-HTML landing page to sections ─────────────────────────────
   server.tool(
     "convert_landing_page_to_sections",
-    "Convert an imported raw-HTML landing page (import_landing_page_html) to sections, so side pages can be structured JSON. Keeps theme, nav, footer and domain; creates a new DRAFT with regenerated hero/features/cta. The raw version stays restorable (restore_lp_version) and the published page is unchanged until publish_landing_page. 409 if the page isn't raw HTML.\nAsync: returns {operationId, pollUrl, textSidePages: [{slug, briefIds}]}. Poll get_job(pollUrl: <that pollUrl>), NOT the bare operationId. When completed, review, then re-run seo_generate_side_page (brief mode, those briefIds) for each text side page (it reads the parent's draft, no publish needed), and publish_landing_page. Side pages appear in public exports and list_content_changes only after the parent is published.",
+    "Convert an imported raw-HTML landing page (import_landing_page_html) to sections, so side pages can be structured JSON. Keeps theme, nav, footer and domain; creates a new DRAFT with regenerated hero/features/cta. 50 credits, refunded if it fails. The raw version stays restorable (restore_lp_version) and the published page is unchanged until publish_landing_page. 409 if the page isn't raw HTML.\nAsync: returns {operationId, pollUrl, textSidePages: [{slug, briefIds}]}. Poll get_job(pollUrl: <that pollUrl>), NOT the bare operationId. When completed, review, then re-run seo_generate_side_page (brief mode, those briefIds) for each text side page (it reads the parent's draft, no publish needed), and publish_landing_page. Side pages appear in public exports and list_content_changes only after the parent is published.",
     {
       slug: z.string().describe("Slug of a raw-HTML landing page."),
       voiceProfileId: z.string().optional(),
@@ -1988,7 +1988,7 @@ export function registerLpTools(server: McpServer) {
   // ── Create a new language variant ─────────────────────────────────────────
   server.tool(
     "create_landing_page_translation",
-    "Create an empty DRAFT language variant of a landing page, in the source's translation group, under /{languageCode}. Does NOT translate. Next, use pullFromSourceUrl from the response: an AI edit with pullFromSource: true (landing page ai-edit tools) reads the source, translates and applies it. 400 if slug is itself a translation (use the group's source page). 409 if that language already exists (check get_landing_page_translations).",
+    "Create a DRAFT language variant of a landing page, in the source's translation group, under /{languageCode}, and translate the source page into it (20 credits, refunded if it fails). Async: returns operationId; poll get_job. Ignore pullFromSourceUrl in the response. 400 if slug is itself a translation (use the group's source page). 409 if that language already exists (check get_landing_page_translations).",
     {
       slug: z.string().describe("Source page slug."),
       language: z

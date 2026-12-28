@@ -246,7 +246,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_recompute_comparison ──────────────────────────────────────────
   server.tool(
     "competitor_recompute_comparison",
-    "Recompute the head-to-head comparison, e.g. after adding or re-analyzing competitors.",
+    "Recompute the head-to-head comparison, e.g. after adding or re-analyzing competitors. 20 credits; free with no analyzed competitor, refunded if it fails.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);
