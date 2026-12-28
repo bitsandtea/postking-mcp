@@ -85,7 +85,7 @@ export function registerSeoClusterTools(server: McpServer) {
   // ── 4. Generate clusters (async) ──────────────────────────────────────────
   server.tool(
     "seo_generate_clusters",
-    "SEO flow step 4: group keywords into topic clusters (writes cluster rows). Async, ~1-2 min: returns operationId; poll get_job until completed (or failed/partially_failed/cancelled). Then seo_list_clusters, then seo_generate_roadmap. To cluster only some keywords pass keywordIds and/or seedKeywords; others stay unclustered. With neither, the whole unclustered pool is clustered; if large, returns { dryRun, unclusteredCount, bySource } and needs confirmBrandWide:true.",
+    "SEO flow step 4: group keywords into topic clusters (writes cluster rows). 5 credits, 15 above 500 keywords. Async, ~1-2 min: returns operationId; poll get_job until completed (or failed/partially_failed/cancelled). Then seo_list_clusters, then seo_generate_roadmap. To cluster only some keywords pass keywordIds and/or seedKeywords; others stay unclustered. With neither, the whole unclustered pool is clustered; if large, returns { dryRun, unclusteredCount, bySource } and needs confirmBrandWide:true.",
     {
       keywordIds: z
         .array(z.string().min(1))

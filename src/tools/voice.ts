@@ -30,7 +30,7 @@ export function registerVoiceTools(server: McpServer) {
 
   server.tool(
     "rewrite_with_voice",
-    "Rewrite text using a specific voice profile.",
+    "Rewrite text using a specific voice profile. 5 credits, 15 with a deep voice.",
     {
       profileId: z.string().describe("Voice profile ID (from list_voices)"),
       text: z.string(),

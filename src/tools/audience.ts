@@ -158,7 +158,7 @@ export function registerAudienceTools(server: McpServer) {
   // ── edit_audience ──────────────────────────────────────────────────────────────
   server.tool(
     "edit_audience",
-    "AI-edit the brand's audience/ICP from a natural-language prompt. Async: returns { operationId, status }; poll get_job until completed, failed or cancelled (~30-90 s). One audience edit at a time; a second call returns 'already_running'. If unsure of valid section keys, call preview_audience_edit first.",
+    "AI-edit the brand's audience/ICP from a natural-language prompt (5 credits). Async: returns { operationId, status }; poll get_job until completed, failed or cancelled (~30-90 s). One audience edit at a time; a second call returns 'already_running'. If unsure of valid section keys, call preview_audience_edit first.",
     {
       prompt: z.string().min(1).describe("The change to make."),
       sections: z

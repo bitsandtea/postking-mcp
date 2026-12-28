@@ -324,7 +324,7 @@ export function registerCompetitorTools(server: McpServer) {
   // ── competitor_probe ─────────────────────────────────────────────────────────
   server.tool(
     "competitor_probe",
-    "Start automatic competitor discovery by web crawl. Returns { started: true }, or { alreadyRan, status } if a result exists. Poll competitor_probe_status, then accept/reject candidates with competitor_probe_classify.",
+    "Start automatic competitor discovery by web crawl (10 credits, refunded if nothing is found). Returns { started: true }, or { alreadyRan, status } if a result exists. Poll competitor_probe_status, then accept/reject candidates with competitor_probe_classify.",
     { brandId: brandOpt },
     async ({ brandId }) => {
       const id = requireBrandId(brandId);

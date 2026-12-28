@@ -337,7 +337,7 @@ export function registerBrandToolsTools(server: McpServer) {
   // ── tool_generate ─────────────────────────────────────────────────────
   server.tool(
     "tool_generate",
-    "AI-drafts a tool page (name, slug, inputSchema, copy) from a description of what the client's endpoint does. Async (~20-40 s): returns operationId; poll get_job until completed, result has toolId and slug. pastedSampleOutput gives better resultTemplate/handoffUrl. Then tool_update, tool_preview until missingKeys is empty, tool_publish.",
+    "AI-drafts a tool page (name, slug, inputSchema, copy) from a description of what the client's endpoint does. 10 credits. Async (~20-40 s): returns operationId; poll get_job until completed, result has toolId and slug. pastedSampleOutput gives better resultTemplate/handoffUrl. Then tool_update, tool_preview until missingKeys is empty, tool_publish.",
     {
       description: z.string().min(1).describe("What the tool does for the visitor, plain language."),
       endpointUrl: z.string().nullable().optional().describe("Client backend URL the tool calls. Omit or null = lead capture only, no backend call."),

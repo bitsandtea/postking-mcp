@@ -67,7 +67,7 @@ export function registerStorylineTools(server: McpServer) {
   // ── Create a storyline ──────────────────────────────────────────────────────
   server.tool(
     "storyline_create",
-    "Create a storyline (marketing plan) for the brand from a campaign goal. Next call storyline_clarify to gather context, then storyline_generate_brief.",
+    "Create a storyline (marketing plan) for the brand from a campaign goal. 20 credits, once per storyline: covers its brief, strategy and edits. Next call storyline_clarify to gather context, then storyline_generate_brief.",
     {
       prompt: z.string().min(1).describe("Campaign goal, e.g. 'Q3 product launch for Feature X targeting SMBs'"),
       title: z.string().optional().describe("Auto-generated if omitted."),

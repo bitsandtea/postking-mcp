@@ -8,7 +8,7 @@ import { apiPath } from "../apiPath.js";
 export function registerEditorTools(server: McpServer) {
   server.tool(
     "rewrite_text",
-    "Rewrite text using a voice profile or general writing rules.",
+    "Rewrite text using a voice profile or general writing rules. 5 credits, 15 with a deep voice.",
     {
       text: z.string(),
       voice: z.string().optional().describe("Voice profile ID"),
