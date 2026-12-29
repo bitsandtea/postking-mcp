@@ -190,6 +190,10 @@ export function shapeAddResult(data: unknown, now: number = Date.now()): Rec {
   };
 }
 
+/** Tells the agent to leave a fresh draft alone: an edit replaces the version we picked. */
+export const FINISHED_DRAFT_NOTE =
+  "Passed drafts are finished: each is the best of several versions. Do not rewrite them with reddit_edit_draft unless the user asks for a change. Show the user the draft as it is.";
+
 export type DraftState = "passed" | "needs_review" | "blocked" | "unchecked";
 
 const CHECK_NOTE: Record<DraftState, string> = {
@@ -268,6 +272,7 @@ export function shapeRewriteResult(job: Rec, drafts: Rec[], subredditNotice?: st
     outputData: jobOd,
     ...(counts ? { counts } : {}),
     drafts: shaped,
+    ...(shaped.some((d) => d.ready_to_post) ? { note: FINISHED_DRAFT_NOTE } : {}),
     ...(notReady > 0
       ? { warning: `${notReady} draft${notReady === 1 ? "" : "s"} NOT approved (needs_review or blocked). Do not post those as they are — see each draft's check.` }
       : {}),

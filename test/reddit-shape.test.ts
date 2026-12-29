@@ -60,6 +60,10 @@ describe("draft checks", () => {
     expect(o.warning).toContain("NOT approved");
     expect(o.drafts).toHaveLength(2);
   });
+  it("tells the agent to leave a passed draft alone, and says nothing when none passed", () => {
+    expect((shapeRewriteResult({}, [passed]) as any).note).toContain("Do not rewrite");
+    expect((shapeRewriteResult({}, [blocked]) as any).note).toBeUndefined();
+  });
 });
 
 describe("approve check summary", () => {

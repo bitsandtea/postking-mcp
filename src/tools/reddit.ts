@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { requireBrandId } from "../state.js";
 import { detailParam } from "../detail.js";
 import {
+  FINISHED_DRAFT_NOTE,
   shapeAddResult,
   shapeDiscoveryRow,
   shapeDraftList,
@@ -224,7 +225,7 @@ export function registerRedditTools(server: McpServer) {
         return {
           content: [{
             type: "text" as const,
-            text: `Reddit rewrite still in progress. Poll get_post with postId: ${postId} until operationStatus is COMPLETED.${noticeSuffix}`,
+            text: `Reddit rewrite still in progress. Poll get_post with postId: ${postId} until operationStatus is COMPLETED. ${FINISHED_DRAFT_NOTE}${noticeSuffix}`,
           }],
         };
       }
@@ -271,20 +272,19 @@ export function registerRedditTools(server: McpServer) {
   // ── Edit the text of a saved reddit draft ─────────────────────────────────
   server.tool(
     "reddit_edit_draft",
-    "Edit title, body and/or first comment of a saved Reddit draft (from reddit_rewrite / reddit_list_posts). Each field sent replaces that text in full; others are kept. Free. Re-checked against subreddit rules: check.status passed|needs_review|blocked, check.ruleBreaks names the broken rule. Tell the user if not passed. Cannot change a post already live on Reddit.",
+    "Edit title and/or body of a saved Reddit draft. Only when the user asks for a change or the check did not pass: a fresh draft is already the best of several versions. Each field sent replaces that text in full; others are kept. Free. Re-checked against subreddit rules: check.status passed|needs_review|blocked, check.ruleBreaks names the broken rule. Tell the user if not passed. Cannot change a post already live on Reddit.",
     {
       postId: z.string().describe("Draft id from reddit_list_posts"),
       title: z.string().min(1).max(300).optional(),
       body: z.string().min(1).max(40000).optional().describe("Full new body"),
-      firstComment: z.string().max(10000).optional(),
       brandId: brandOpt,
     },
-    async ({ postId, title, body, firstComment, brandId }) => {
+    async ({ postId, title, body, brandId }) => {
       const id = requireBrandId(brandId);
-      if (title === undefined && body === undefined && firstComment === undefined) {
-        throw new Error("Send at least one of title, body or firstComment.");
+      if (title === undefined && body === undefined) {
+        throw new Error("Send at least one of title or body.");
       }
-      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/posts/${postId}`, { title, body, firstComment });
+      const data = await api.patch<unknown>(apiPath`/api/agent/v1/brands/${id}/reddit/posts/${postId}`, { title, body });
       return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
     }
   );
